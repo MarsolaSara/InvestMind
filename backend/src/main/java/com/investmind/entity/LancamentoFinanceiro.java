@@ -1,6 +1,8 @@
 package com.investmind.entity;
 
 import com.investmind.enums.CategoriaFinanceira;
+import com.investmind.enums.OrigemLancamento;
+import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
 import jakarta.persistence.*;
 
@@ -16,6 +18,10 @@ public class LancamentoFinanceiro {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "usuario_id",
@@ -23,13 +29,31 @@ public class LancamentoFinanceiro {
     )
     private Usuario usuario;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 10)
-    private TipoLancamento tipo;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "conta_id",
+            nullable = false
+    )
+    private ContaFinanceira conta;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
+    private TipoLancamento tipo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
     private CategoriaFinanceira categoria;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StatusLancamento status = StatusLancamento.EFETIVADO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private OrigemLancamento origem = OrigemLancamento.MANUAL;
+
+    @Column(name = "referencia_externa", length = 100)
+    private String referenciaExterna;
 
     @Column(nullable = false, length = 200)
     private String descricao;
@@ -53,6 +77,12 @@ public class LancamentoFinanceiro {
     )
     private LocalDateTime dataCriacao;
 
+    @Column(name = "data_atualizacao", nullable = false)
+    private LocalDateTime dataAtualizacao;
+
+    @Column(name = "data_exclusao")
+    private LocalDateTime dataExclusao;
+
     @PrePersist
     public void prePersist() {
 
@@ -60,11 +90,34 @@ public class LancamentoFinanceiro {
             dataLancamento = LocalDate.now();
         }
 
-        dataCriacao = LocalDateTime.now();
+        LocalDateTime agora = LocalDateTime.now();
+        dataCriacao = agora;
+        dataAtualizacao = agora;
+
+        if (status == null) {
+            status = StatusLancamento.EFETIVADO;
+        }
+        if (origem == null) {
+            origem = OrigemLancamento.MANUAL;
+        }
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        dataAtualizacao = LocalDateTime.now();
+    }
+
+    public void cancelar() {
+        status = StatusLancamento.CANCELADO;
+        dataExclusao = LocalDateTime.now();
     }
 
     public Long getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Usuario getUsuario() {
@@ -73,6 +126,14 @@ public class LancamentoFinanceiro {
 
     public void setUsuario(Usuario usuario) {
         this.usuario = usuario;
+    }
+
+    public ContaFinanceira getConta() {
+        return conta;
+    }
+
+    public void setConta(ContaFinanceira conta) {
+        this.conta = conta;
     }
 
     public TipoLancamento getTipo() {
@@ -89,6 +150,30 @@ public class LancamentoFinanceiro {
 
     public void setCategoria(CategoriaFinanceira categoria) {
         this.categoria = categoria;
+    }
+
+    public StatusLancamento getStatus() {
+        return status;
+    }
+
+    public void setStatus(StatusLancamento status) {
+        this.status = status;
+    }
+
+    public OrigemLancamento getOrigem() {
+        return origem;
+    }
+
+    public void setOrigem(OrigemLancamento origem) {
+        this.origem = origem;
+    }
+
+    public String getReferenciaExterna() {
+        return referenciaExterna;
+    }
+
+    public void setReferenciaExterna(String referenciaExterna) {
+        this.referenciaExterna = referenciaExterna;
     }
 
     public String getDescricao() {
@@ -117,5 +202,13 @@ public class LancamentoFinanceiro {
 
     public LocalDateTime getDataCriacao() {
         return dataCriacao;
+    }
+
+    public LocalDateTime getDataAtualizacao() {
+        return dataAtualizacao;
+    }
+
+    public LocalDateTime getDataExclusao() {
+        return dataExclusao;
     }
 }

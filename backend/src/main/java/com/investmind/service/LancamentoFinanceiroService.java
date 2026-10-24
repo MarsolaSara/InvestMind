@@ -4,25 +4,31 @@ import com.investmind.dto.GastoCategoriaDTO;
 import com.investmind.dto.LancamentoFinanceiroCadastroDTO;
 import com.investmind.dto.LancamentoFinanceiroResponseDTO;
 import com.investmind.dto.ResumoFinanceiroMensalDTO;
+import com.investmind.entity.ContaFinanceira;
 import com.investmind.entity.LancamentoFinanceiro;
-import com.investmind.entity.Usuario;
-import com.investmind.exception.LancamentoNaoEncontradoException;
-import com.investmind.repository.LancamentoFinanceiroRepository;
-import com.investmind.repository.UsuarioRepository;
-import org.springframework.stereotype.Service;
 import com.investmind.entity.Movimentacao;
+import com.investmind.entity.Usuario;
+import com.investmind.enums.CategoriaFinanceira;
+import com.investmind.enums.OrigemLancamento;
+import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
 import com.investmind.enums.TipoMovimentacao;
+import com.investmind.exception.CategoriaIncompativelException;
+import com.investmind.exception.LancamentoNaoEncontradoException;
+import com.investmind.exception.TipoLancamentoManualInvalidoException;
+import com.investmind.exception.UsuarioNaoEncontradoException;
+import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.MovimentacaoRepository;
-import com.investmind.enums.CategoriaFinanceira;
-
-import java.util.HashMap;
-import java.util.Map;
+import com.investmind.repository.UsuarioRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class LancamentoFinanceiroService {
@@ -30,243 +36,143 @@ public class LancamentoFinanceiroService {
     private final LancamentoFinanceiroRepository lancamentoRepository;
     private final UsuarioRepository usuarioRepository;
     private final MovimentacaoRepository movimentacaoRepository;
+    private final ContaFinanceiraService contaService;
 
     public LancamentoFinanceiroService(
             LancamentoFinanceiroRepository lancamentoRepository,
             UsuarioRepository usuarioRepository,
-            MovimentacaoRepository movimentacaoRepository
+            MovimentacaoRepository movimentacaoRepository,
+            ContaFinanceiraService contaService
     ) {
         this.lancamentoRepository = lancamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.movimentacaoRepository = movimentacaoRepository;
+        this.contaService = contaService;
     }
 
+    @Transactional
     public LancamentoFinanceiroResponseDTO cadastrar(
             String email,
             LancamentoFinanceiroCadastroDTO dto
     ) {
-
         Usuario usuario = buscarUsuario(email);
+        validarLancamentoManual(dto);
 
-        LancamentoFinanceiro lancamento =
-                new LancamentoFinanceiro();
+        ContaFinanceira conta = contaService.buscarContaDoUsuario(
+                usuario.getId(),
+                dto.getContaId()
+        );
 
-        lancamento.setUsuario(usuario);
-        lancamento.setTipo(dto.getTipo());
-        lancamento.setCategoria(dto.getCategoria());
-        lancamento.setDescricao(dto.getDescricao());
-        lancamento.setValor(dto.getValor());
-        lancamento.setDataLancamento(
+        contaService.validarDataLancamento(
+                conta,
                 dto.getDataLancamento()
         );
 
-        LancamentoFinanceiro salvo =
-                lancamentoRepository.save(lancamento);
+        LancamentoFinanceiro lancamento = new LancamentoFinanceiro();
+        lancamento.setUsuario(usuario);
+        lancamento.setConta(conta);
+        lancamento.setTipo(dto.getTipo());
+        lancamento.setCategoria(dto.getCategoria());
+        lancamento.setDescricao(dto.getDescricao().trim());
+        lancamento.setValor(dto.getValor());
+        lancamento.setDataLancamento(dto.getDataLancamento());
+        lancamento.setStatus(StatusLancamento.EFETIVADO);
+        lancamento.setOrigem(OrigemLancamento.MANUAL);
+
+        LancamentoFinanceiro salvo = lancamentoRepository.save(lancamento);
+
+        BigDecimal saldoAtual = contaService.calcularSaldoAtual(conta);
+        contaService.notificarSaldoNegativoSeNecessario(conta, saldoAtual);
 
         return converter(salvo);
     }
 
+    @Transactional(readOnly = true)
     public List<LancamentoFinanceiroResponseDTO> listarMes(
             String email,
             int ano,
             int mes
     ) {
-
         Usuario usuario = buscarUsuario(email);
+        PeriodoMensal periodo = criarPeriodo(ano, mes);
 
-        LocalDate inicio =
-                LocalDate.of(
-                        ano,
-                        mes,
-                        1
-                );
-
-        LocalDate fim =
-                inicio.withDayOfMonth(
-                        inicio.lengthOfMonth()
-                );
-
-        return lancamentoRepository
-                .findByUsuarioIdAndDataLancamentoBetweenOrderByDataLancamentoDesc(
-                        usuario.getId(),
-                        inicio,
-                        fim
-                )
+        return buscarLancamentosAtivos(usuario, periodo)
                 .stream()
                 .map(this::converter)
                 .toList();
     }
 
+    @Transactional
     public void excluir(
             String email,
             Long id
     ) {
-
         Usuario usuario = buscarUsuario(email);
 
-        LancamentoFinanceiro lancamento =
-                lancamentoRepository
-                        .findByIdAndUsuarioId(
-                                id,
-                                usuario.getId()
-                        )
-                        .orElseThrow(
-                                () ->
-                                        new LancamentoNaoEncontradoException(
-                                                id
-                                        )
-                        );
+        LancamentoFinanceiro lancamento = lancamentoRepository
+                .findByIdAndUsuarioId(id, usuario.getId())
+                .filter(item -> item.getStatus() != StatusLancamento.CANCELADO)
+                .orElseThrow(() -> new LancamentoNaoEncontradoException(id));
 
-        lancamentoRepository.delete(lancamento);
-    }
+        lancamento.cancelar();
+        lancamentoRepository.save(lancamento);
 
-    private Usuario buscarUsuario(String email) {
-
-        return usuarioRepository
-                .findByEmail(email)
-                .orElseThrow(
-                        () -> new RuntimeException(
-                                "Usuário autenticado não encontrado"
-                        )
-                );
-    }
-
-    private LancamentoFinanceiroResponseDTO converter(
-            LancamentoFinanceiro lancamento
-    ) {
-
-        return new LancamentoFinanceiroResponseDTO(
-                lancamento.getId(),
-                lancamento.getTipo(),
-                lancamento.getCategoria(),
-                lancamento.getDescricao(),
-                lancamento.getValor(),
-                lancamento.getDataLancamento()
+        BigDecimal saldoAtual = contaService.calcularSaldoAtual(
+                lancamento.getConta()
+        );
+        contaService.notificarSaldoNegativoSeNecessario(
+                lancamento.getConta(),
+                saldoAtual
         );
     }
 
+    @Transactional(readOnly = true)
     public ResumoFinanceiroMensalDTO resumoMensal(
             String email,
             int ano,
             int mes
     ) {
-
         Usuario usuario = buscarUsuario(email);
-
-        LocalDate inicio =
-                LocalDate.of(
-                        ano,
-                        mes,
-                        1
-                );
-
-        LocalDate fim =
-                inicio.withDayOfMonth(
-                        inicio.lengthOfMonth()
-                );
+        PeriodoMensal periodo = criarPeriodo(ano, mes);
 
         List<LancamentoFinanceiro> lancamentos =
-                lancamentoRepository
-                        .findByUsuarioIdAndDataLancamentoBetweenOrderByDataLancamentoDesc(
-                                usuario.getId(),
-                                inicio,
-                                fim
-                        );
+                buscarLancamentosAtivos(usuario, periodo);
 
-        BigDecimal receitas =
-                lancamentos
-                        .stream()
-                        .filter(l ->
-                                l.getTipo()
-                                        == TipoLancamento.RECEITA
-                        )
-                        .map(
-                                LancamentoFinanceiro::getValor
-                        )
-                        .reduce(
-                                BigDecimal.ZERO,
-                                BigDecimal::add
-                        );
+        BigDecimal receitas = somarLancamentosPorTipo(
+                lancamentos,
+                TipoLancamento.RECEITA
+        );
 
-        BigDecimal despesas =
-                lancamentos
-                        .stream()
-                        .filter(l ->
-                                l.getTipo()
-                                        == TipoLancamento.DESPESA
-                        )
-                        .map(
-                                LancamentoFinanceiro::getValor
-                        )
-                        .reduce(
-                                BigDecimal.ZERO,
-                                BigDecimal::add
-                        );
+        BigDecimal despesas = somarLancamentosPorTipo(
+                lancamentos,
+                TipoLancamento.DESPESA
+        );
 
-        LocalDateTime inicioHorario =
-                inicio.atStartOfDay();
+        LocalDateTime inicioHorario = periodo.inicio().atStartOfDay();
+        LocalDateTime fimHorario = periodo.fim()
+                .plusDays(1)
+                .atStartOfDay()
+                .minusNanos(1);
 
-        LocalDateTime fimHorario =
-                fim.plusDays(1)
-                        .atStartOfDay()
-                        .minusNanos(1);
+        BigDecimal aportes = somarMovimentacoes(
+                usuario.getId(),
+                TipoMovimentacao.COMPRA,
+                inicioHorario,
+                fimHorario
+        );
 
-        List<Movimentacao> compras =
-                movimentacaoRepository
-                        .findByInvestimentoUsuarioIdAndTipoAndDataMovimentacaoBetween(
-                                usuario.getId(),
-                                TipoMovimentacao.COMPRA,
-                                inicioHorario,
-                                fimHorario
-                        );
+        BigDecimal resgates = somarMovimentacoes(
+                usuario.getId(),
+                TipoMovimentacao.VENDA,
+                inicioHorario,
+                fimHorario
+        );
 
-        BigDecimal aportes =
-                compras
-                        .stream()
-                        .map(m ->
-                                m.getQuantidade()
-                                        .multiply(
-                                                m.getPrecoUnitario()
-                                        )
-                        )
-                        .reduce(
-                                BigDecimal.ZERO,
-                                BigDecimal::add
-                        );
-
-        List<Movimentacao> vendas =
-                movimentacaoRepository
-                        .findByInvestimentoUsuarioIdAndTipoAndDataMovimentacaoBetween(
-                                usuario.getId(),
-                                TipoMovimentacao.VENDA,
-                                inicioHorario,
-                                fimHorario
-                        );
-
-        BigDecimal resgates =
-                vendas
-                        .stream()
-                        .map(m ->
-                                m.getQuantidade()
-                                        .multiply(
-                                                m.getPrecoUnitario()
-                                        )
-                        )
-                        .reduce(
-                                BigDecimal.ZERO,
-                                BigDecimal::add
-                        );
-
-        BigDecimal investimentoLiquido =
-                aportes.subtract(
-                        resgates
-                );
-
-        BigDecimal saldoLivre =
-                receitas
-                        .subtract(despesas)
-                        .subtract(aportes)
-                        .add(resgates);
+        BigDecimal investimentoLiquido = aportes.subtract(resgates);
+        BigDecimal saldoLivre = receitas
+                .subtract(despesas)
+                .subtract(aportes)
+                .add(resgates);
 
         return new ResumoFinanceiroMensalDTO(
                 ano,
@@ -278,47 +184,22 @@ public class LancamentoFinanceiroService {
                 investimentoLiquido,
                 saldoLivre
         );
-
     }
 
+    @Transactional(readOnly = true)
     public List<GastoCategoriaDTO> gastosPorCategoria(
             String email,
             int ano,
             int mes
     ) {
-
         Usuario usuario = buscarUsuario(email);
+        PeriodoMensal periodo = criarPeriodo(ano, mes);
 
-        LocalDate inicio =
-                LocalDate.of(
-                        ano,
-                        mes,
-                        1
-                );
+        Map<CategoriaFinanceira, BigDecimal> gastos = new HashMap<>();
 
-        LocalDate fim =
-                inicio.withDayOfMonth(
-                        inicio.lengthOfMonth()
-                );
-
-        List<LancamentoFinanceiro> lancamentos =
-                lancamentoRepository
-                        .findByUsuarioIdAndDataLancamentoBetweenOrderByDataLancamentoDesc(
-                                usuario.getId(),
-                                inicio,
-                                fim
-                        );
-
-        Map<CategoriaFinanceira, BigDecimal> gastos =
-                new HashMap<>();
-
-        for (LancamentoFinanceiro lancamento : lancamentos) {
-
-            if (
-                    lancamento.getTipo()
-                            == TipoLancamento.DESPESA
-            ) {
-
+        for (LancamentoFinanceiro lancamento
+                : buscarLancamentosAtivos(usuario, periodo)) {
+            if (lancamento.getTipo() == TipoLancamento.DESPESA) {
                 gastos.merge(
                         lancamento.getCategoria(),
                         lancamento.getValor(),
@@ -327,15 +208,106 @@ public class LancamentoFinanceiroService {
             }
         }
 
-        return gastos
-                .entrySet()
+        return gastos.entrySet()
                 .stream()
-                .map(entry ->
-                        new GastoCategoriaDTO(
-                                entry.getKey(),
-                                entry.getValue()
-                        )
-                )
+                .map(entry -> new GastoCategoriaDTO(
+                        entry.getKey(),
+                        entry.getValue()
+                ))
                 .toList();
+    }
+
+    private void validarLancamentoManual(
+            LancamentoFinanceiroCadastroDTO dto
+    ) {
+        if (dto.getTipo() != TipoLancamento.RECEITA
+                && dto.getTipo() != TipoLancamento.DESPESA) {
+            throw new TipoLancamentoManualInvalidoException();
+        }
+
+        if (!dto.getCategoria().compativelCom(dto.getTipo())) {
+            throw new CategoriaIncompativelException();
+        }
+    }
+
+    private List<LancamentoFinanceiro> buscarLancamentosAtivos(
+            Usuario usuario,
+            PeriodoMensal periodo
+    ) {
+        return lancamentoRepository
+                .findByUsuarioIdAndStatusNotAndDataLancamentoBetweenOrderByDataLancamentoDesc(
+                        usuario.getId(),
+                        StatusLancamento.CANCELADO,
+                        periodo.inicio(),
+                        periodo.fim()
+                );
+    }
+
+    private BigDecimal somarLancamentosPorTipo(
+            List<LancamentoFinanceiro> lancamentos,
+            TipoLancamento tipo
+    ) {
+        return lancamentos.stream()
+                .filter(lancamento -> lancamento.getTipo() == tipo)
+                .map(LancamentoFinanceiro::getValor)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal somarMovimentacoes(
+            Long usuarioId,
+            TipoMovimentacao tipo,
+            LocalDateTime inicio,
+            LocalDateTime fim
+    ) {
+        List<Movimentacao> movimentacoes = movimentacaoRepository
+                .findByInvestimentoUsuarioIdAndTipoAndDataMovimentacaoBetween(
+                        usuarioId,
+                        tipo,
+                        inicio,
+                        fim
+                );
+
+        return movimentacoes.stream()
+                .map(movimentacao -> movimentacao
+                        .getQuantidade()
+                        .multiply(movimentacao.getPrecoUnitario()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private Usuario buscarUsuario(String email) {
+        return usuarioRepository
+                .findByEmail(email)
+                .orElseThrow(() -> new UsuarioNaoEncontradoException(email));
+    }
+
+    private LancamentoFinanceiroResponseDTO converter(
+            LancamentoFinanceiro lancamento
+    ) {
+        return new LancamentoFinanceiroResponseDTO(
+                lancamento.getId(),
+                lancamento.getConta().getId(),
+                lancamento.getConta().getNome(),
+                lancamento.getTipo(),
+                lancamento.getCategoria(),
+                lancamento.getDescricao(),
+                lancamento.getValor(),
+                lancamento.getDataLancamento(),
+                lancamento.getStatus(),
+                lancamento.getOrigem()
+        );
+    }
+
+    private PeriodoMensal criarPeriodo(int ano, int mes) {
+        LocalDate inicio = LocalDate.of(ano, mes, 1);
+        return new PeriodoMensal(
+                inicio,
+                inicio.withDayOfMonth(inicio.lengthOfMonth())
+        );
+    }
+
+    private record PeriodoMensal(
+            LocalDate inicio,
+            LocalDate fim
+    ) {
     }
 }

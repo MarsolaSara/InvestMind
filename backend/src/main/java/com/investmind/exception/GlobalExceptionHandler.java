@@ -265,4 +265,56 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.BAD_GATEWAY)
                 .body(erro);
     }
+
+    @ExceptionHandler(ContaFinanceiraNaoEncontradaException.class)
+    public ResponseEntity<ErroResponse> contaFinanceiraNaoEncontrada(
+            ContaFinanceiraNaoEncontradaException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                "Conta financeira não encontrada",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(erro);
+    }
+
+    @ExceptionHandler(ContaFinanceiraJaExisteException.class)
+    public ResponseEntity<ErroResponse> contaFinanceiraJaExiste(
+            ContaFinanceiraJaExisteException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Conta financeira já existente",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(erro);
+    }
+
+    @ExceptionHandler({
+            CategoriaIncompativelException.class,
+            DataLancamentoInvalidaException.class,
+            TipoLancamentoManualInvalidoException.class
+    })
+    public ResponseEntity<ErroResponse> regraFinanceiraInvalida(
+            RuntimeException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Operação financeira inválida",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(erro);
+    }
 }
