@@ -29,4 +29,17 @@ InvestMind/
 
 As credenciais não ficam no repositório. Use `.env.example` como referência e forneça os valores por variáveis de ambiente.
 
+### E-mail com Mailpit
+
+Com o Docker Desktop em execução, inicie o servidor SMTP local:
+
+```bash
+docker compose up -d mailpit
+```
+
+- SMTP: `localhost:1025`
+- Caixa de entrada: <http://localhost:8025>
+
+O Mailpit captura os e-mails localmente e nunca os entrega a destinatários reais.
+
 O roteiro e o escopo fechado da primeira versão estão em [`docs/ESCOPO_V1.md`](docs/ESCOPO_V1.md).

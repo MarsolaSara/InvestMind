@@ -1,0 +1,22 @@
+name: investmind
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    container_name: investmind-mailpit
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    volumes:
+      - mailpit-data:/data
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mailpit-data:
