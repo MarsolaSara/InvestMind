@@ -24,11 +24,11 @@ public class LancamentoFinanceiro {
     private Usuario usuario;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 10)
     private TipoLancamento tipo;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 30)
     private CategoriaFinanceira categoria;
 
     @Column(nullable = false, length = 200)

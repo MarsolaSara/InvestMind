@@ -13,6 +13,10 @@ public class Usuario {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @Column(nullable = false, length = 100)
     private String nome;
 
@@ -27,7 +31,7 @@ public class Usuario {
     private Boolean ativo = true;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private Role role = Role.USER;
 
     @Column(name = "data_cadastro", nullable = false)
@@ -53,6 +57,10 @@ public class Usuario {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public String getNome() {

@@ -13,6 +13,10 @@ public class CodigoVerificacao {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "usuario_id",
@@ -43,7 +47,7 @@ public class CodigoVerificacao {
     private LocalDateTime dataCriacao;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "tipo_codigo")
+    @Column(name = "tipo_codigo", nullable = false, length = 30)
     private TipoCodigoVerificacao tipoCodigo;
 
     @Column(nullable = false)
@@ -60,6 +64,10 @@ public class CodigoVerificacao {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Usuario getUsuario() {

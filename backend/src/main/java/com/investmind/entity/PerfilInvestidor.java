@@ -22,7 +22,7 @@ public class PerfilInvestidor {
     private Usuario usuario;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private TipoPerfilInvestidor tipoPerfil;
 
     @Column(nullable = false)

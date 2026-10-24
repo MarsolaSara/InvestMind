@@ -27,7 +27,7 @@ public class HistoricoLogin {
     private String userAgent;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 30)
     private ResultadoLogin resultado;
 
     @Column(nullable = false)

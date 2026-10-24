@@ -19,7 +19,7 @@ public class Movimentacao {
     private Investimento investimento;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 10)
     private TipoMovimentacao tipo;
 
     @Column(nullable = false, precision = 19, scale = 8)

@@ -6,6 +6,7 @@ import com.investmind.enums.TipoPerfilInvestidor;
 import com.investmind.exception.AlternativaNaoEncontradaException;
 import com.investmind.exception.PerguntaRespondidaMaisDeUmaVezException;
 import com.investmind.exception.QuestionarioIncompletoException;
+import com.investmind.exception.RespostaQuestionarioInvalidaException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.*;
 import org.springframework.stereotype.Service;
@@ -55,6 +56,11 @@ public class PerfilInvestidorService {
         List<Pergunta> perguntasAtivas =
                 perguntaRepository.findByAtivaTrue();
 
+        Set<Long> idsPerguntasAtivas = perguntasAtivas
+                .stream()
+                .map(Pergunta::getId)
+                .collect(java.util.stream.Collectors.toSet());
+
         if (dto.getRespostas().size() != perguntasAtivas.size()) {
             throw new QuestionarioIncompletoException();
         }
@@ -81,6 +87,12 @@ public class PerfilInvestidorService {
             Long perguntaId =
                     alternativa.getPergunta().getId();
 
+            if (!idsPerguntasAtivas.contains(perguntaId)) {
+                throw new RespostaQuestionarioInvalidaException(
+                        respostaDTO.getAlternativaId()
+                );
+            }
+
             if (!perguntasRespondidas.add(perguntaId)) {
 
                 throw new PerguntaRespondidaMaisDeUmaVezException(
@@ -94,6 +106,7 @@ public class PerfilInvestidorService {
                     new RespostaUsuario();
 
             resposta.setUsuario(usuario);
+            resposta.setPergunta(alternativa.getPergunta());
             resposta.setAlternativa(alternativa);
             resposta.setDataResposta(
                     LocalDateTime.now()

@@ -19,7 +19,14 @@ public class RespostaUsuario {
     )
     private Usuario usuario;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "pergunta_id",
+            nullable = false
+    )
+    private Pergunta pergunta;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "alternativa_id",
             nullable = false
@@ -39,6 +46,14 @@ public class RespostaUsuario {
 
     public void setUsuario(Usuario usuario) {
         this.usuario = usuario;
+    }
+
+    public Pergunta getPergunta() {
+        return pergunta;
+    }
+
+    public void setPergunta(Pergunta pergunta) {
+        this.pergunta = pergunta;
     }
 
     public Alternativa getAlternativa() {

@@ -99,6 +99,23 @@ public class GlobalExceptionHandler {
                 .body(erro);
     }
 
+    @ExceptionHandler(RespostaQuestionarioInvalidaException.class)
+    public ResponseEntity<ErroResponse> respostaQuestionarioInvalida(
+            RespostaQuestionarioInvalidaException exception
+    ) {
+
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Resposta de questionário inválida",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(erro);
+    }
+
     @ExceptionHandler(InvestimentoNaoEncontradoException.class)
     public ResponseEntity<ErroResponse> investimentoNaoEncontrado(
             InvestimentoNaoEncontradoException exception

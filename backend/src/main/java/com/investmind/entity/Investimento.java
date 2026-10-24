@@ -14,6 +14,10 @@ public class Investimento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "usuario_id",
@@ -28,7 +32,7 @@ public class Investimento {
     private String nome;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 30)
     private TipoAtivo tipoAtivo;
 
     @Column(nullable = false, precision = 19, scale = 8)
@@ -47,6 +51,10 @@ public class Investimento {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Usuario getUsuario() {

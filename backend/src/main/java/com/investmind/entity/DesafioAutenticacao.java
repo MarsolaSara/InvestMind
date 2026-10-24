@@ -10,7 +10,12 @@ import java.util.UUID;
 public class DesafioAutenticacao {
 
     @Id
+    @Column(length = 36)
     private String id;
+
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
@@ -76,6 +81,10 @@ public class DesafioAutenticacao {
 
     public String getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Usuario getUsuario() {

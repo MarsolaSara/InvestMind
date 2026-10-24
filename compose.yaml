@@ -1,6 +1,25 @@
 name: investmind
 
 services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: investmind-oracle
+    restart: unless-stopped
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:?Defina ORACLE_PASSWORD no arquivo .env}
+      APP_USER: ${DB_USERNAME:-INVESTMIND_V2}
+      APP_USER_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+    ports:
+      - "1522:1521"
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
   mailpit:
     image: axllent/mailpit:v1.32.0
     container_name: investmind-mailpit
@@ -19,4 +38,5 @@ services:
       retries: 10
 
 volumes:
+  oracle-data:
   mailpit-data:

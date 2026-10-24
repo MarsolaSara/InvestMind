@@ -45,7 +45,7 @@ public class Notificacao {
     }
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private TipoNotificacao tipo;
 
     public Long getId() {

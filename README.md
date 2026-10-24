@@ -42,4 +42,14 @@ docker compose up -d mailpit
 
 O Mailpit captura os e-mails localmente e nunca os entrega a destinatários reais.
 
+### Oracle
+
+Copie `.env.example` para `.env`, ajuste as senhas locais e inicie o Oracle:
+
+```bash
+docker compose up -d oracle
+```
+
+O Oracle do Compose utiliza a porta `1522` para não conflitar com uma instalação local na porta `1521`. O serviço cria o usuário `INVESTMIND_V2` na primeira inicialização do volume.
+
 O roteiro e o escopo fechado da primeira versão estão em [`docs/ESCOPO_V1.md`](docs/ESCOPO_V1.md).
