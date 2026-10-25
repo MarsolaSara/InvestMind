@@ -30,6 +30,11 @@ public interface LancamentoFinanceiroRepository
             Long usuarioId
     );
 
+    List<LancamentoFinanceiro> findByTransferenciaIdAndStatusNot(
+            Long transferenciaId,
+            StatusLancamento status
+    );
+
     @Query("""
             SELECT COALESCE(SUM(l.valor), 0)
             FROM LancamentoFinanceiro l

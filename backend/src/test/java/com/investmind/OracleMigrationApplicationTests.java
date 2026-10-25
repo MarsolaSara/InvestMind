@@ -44,9 +44,16 @@ class OracleMigrationApplicationTests {
                 Long.class
         );
 
-        assertEquals(3L, migrationsAplicadas);
+        Long tabelaTransferencias = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_tables "
+                        + "WHERE table_name = 'TRANSFERENCIAS_FINANCEIRAS'",
+                Long.class
+        );
+
+        assertEquals(4L, migrationsAplicadas);
         assertEquals(10L, perguntasAtivas);
         assertEquals(30L, alternativas);
         assertEquals(1L, tabelaContas);
+        assertEquals(1L, tabelaTransferencias);
     }
 }

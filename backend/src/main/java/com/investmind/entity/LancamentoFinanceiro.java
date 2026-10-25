@@ -36,6 +36,10 @@ public class LancamentoFinanceiro {
     )
     private ContaFinanceira conta;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "transferencia_id")
+    private TransferenciaFinanceira transferencia;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private TipoLancamento tipo;
@@ -134,6 +138,16 @@ public class LancamentoFinanceiro {
 
     public void setConta(ContaFinanceira conta) {
         this.conta = conta;
+    }
+
+    public TransferenciaFinanceira getTransferencia() {
+        return transferencia;
+    }
+
+    public void setTransferencia(
+            TransferenciaFinanceira transferencia
+    ) {
+        this.transferencia = transferencia;
     }
 
     public TipoLancamento getTipo() {

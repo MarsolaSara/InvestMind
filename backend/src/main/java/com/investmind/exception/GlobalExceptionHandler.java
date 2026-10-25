@@ -317,4 +317,52 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.BAD_REQUEST)
                 .body(erro);
     }
+
+    @ExceptionHandler(TransferenciaNaoEncontradaException.class)
+    public ResponseEntity<ErroResponse> transferenciaNaoEncontrada(
+            TransferenciaNaoEncontradaException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                "Transferência não encontrada",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(erro);
+    }
+
+    @ExceptionHandler(ContasTransferenciaIguaisException.class)
+    public ResponseEntity<ErroResponse> contasTransferenciaIguais(
+            ContasTransferenciaIguaisException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Transferência inválida",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(erro);
+    }
+
+    @ExceptionHandler(TransferenciaInconsistenteException.class)
+    public ResponseEntity<ErroResponse> transferenciaInconsistente(
+            TransferenciaInconsistenteException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Transferência inconsistente",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(erro);
+    }
 }
