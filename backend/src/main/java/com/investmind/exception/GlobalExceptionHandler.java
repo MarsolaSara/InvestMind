@@ -301,7 +301,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             CategoriaIncompativelException.class,
             DataLancamentoInvalidaException.class,
-            TipoLancamentoManualInvalidoException.class
+            TipoLancamentoManualInvalidoException.class,
+            PeriodoRecorrenciaInvalidoException.class,
+            TipoRecorrenciaInvalidoException.class
     })
     public ResponseEntity<ErroResponse> regraFinanceiraInvalida(
             RuntimeException exception
@@ -363,6 +365,22 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .body(erro);
+    }
+
+    @ExceptionHandler(RecorrenciaFinanceiraNaoEncontradaException.class)
+    public ResponseEntity<ErroResponse> recorrenciaNaoEncontrada(
+            RecorrenciaFinanceiraNaoEncontradaException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                "Recorrência financeira não encontrada",
+                exception.getMessage()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
                 .body(erro);
     }
 }

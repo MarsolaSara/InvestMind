@@ -1,6 +1,7 @@
 package com.investmind.repository;
 
 import com.investmind.entity.LancamentoFinanceiro;
+import com.investmind.enums.OrigemLancamento;
 import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -33,6 +34,11 @@ public interface LancamentoFinanceiroRepository
     List<LancamentoFinanceiro> findByTransferenciaIdAndStatusNot(
             Long transferenciaId,
             StatusLancamento status
+    );
+
+    boolean existsByOrigemAndReferenciaExterna(
+            OrigemLancamento origem,
+            String referenciaExterna
     );
 
     @Query("""
