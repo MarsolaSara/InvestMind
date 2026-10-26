@@ -14,6 +14,8 @@ public class MovimentacaoResponseDTO {
     private BigDecimal valorTotal;
     private BigDecimal lucroRealizado;
     private LocalDateTime dataMovimentacao;
+    private Long contaId;
+    private String contaNome;
 
     public MovimentacaoResponseDTO(
             Long id,
@@ -22,7 +24,9 @@ public class MovimentacaoResponseDTO {
             BigDecimal precoUnitario,
             BigDecimal valorTotal,
             BigDecimal lucroRealizado,
-            LocalDateTime dataMovimentacao
+            LocalDateTime dataMovimentacao,
+            Long contaId,
+            String contaNome
     ) {
         this.id = id;
         this.tipo = tipo;
@@ -31,6 +35,8 @@ public class MovimentacaoResponseDTO {
         this.valorTotal = valorTotal;
         this.lucroRealizado = lucroRealizado;
         this.dataMovimentacao = dataMovimentacao;
+        this.contaId = contaId;
+        this.contaNome = contaNome;
     }
 
     public Long getId() {
@@ -59,5 +65,13 @@ public class MovimentacaoResponseDTO {
 
     public LocalDateTime getDataMovimentacao() {
         return dataMovimentacao;
+    }
+
+    public Long getContaId() {
+        return contaId;
+    }
+
+    public String getContaNome() {
+        return contaNome;
     }
 }

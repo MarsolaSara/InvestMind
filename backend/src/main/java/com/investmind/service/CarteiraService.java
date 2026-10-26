@@ -49,7 +49,7 @@ public class CarteiraService {
 
         List<Investimento> investimentos =
                 investimentoRepository
-                        .findByUsuarioId(
+                        .findByUsuarioIdAndAtivoTrue(
                                 usuario.getId()
                         );
 
@@ -280,7 +280,7 @@ public class CarteiraService {
 
         List<Investimento> investimentos =
                 investimentoRepository
-                        .findByUsuarioId(
+                        .findByUsuarioIdAndAtivoTrue(
                                 usuario.getId()
                         );
 

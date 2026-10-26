@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "investimentos")
@@ -48,6 +49,38 @@ public class Investimento {
 
     @Column(name = "data_compra")
     private LocalDate dataCompra;
+
+    @Column(nullable = false)
+    private Boolean ativo = true;
+
+    @Column(name = "data_criacao", nullable = false)
+    private LocalDateTime dataCriacao;
+
+    @Column(name = "data_atualizacao", nullable = false)
+    private LocalDateTime dataAtualizacao;
+
+    @Column(name = "data_exclusao")
+    private LocalDateTime dataExclusao;
+
+    @PrePersist
+    public void prePersist() {
+        LocalDateTime agora = LocalDateTime.now();
+        dataCriacao = agora;
+        dataAtualizacao = agora;
+        if (ativo == null) {
+            ativo = true;
+        }
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        dataAtualizacao = LocalDateTime.now();
+    }
+
+    public void desativar() {
+        ativo = false;
+        dataExclusao = LocalDateTime.now();
+    }
 
     public Long getId() {
         return id;
@@ -111,5 +144,21 @@ public class Investimento {
 
     public void setDataCompra(LocalDate dataCompra) {
         this.dataCompra = dataCompra;
+    }
+
+    public Boolean getAtivo() {
+        return ativo;
+    }
+
+    public LocalDateTime getDataCriacao() {
+        return dataCriacao;
+    }
+
+    public LocalDateTime getDataAtualizacao() {
+        return dataAtualizacao;
+    }
+
+    public LocalDateTime getDataExclusao() {
+        return dataExclusao;
     }
 }

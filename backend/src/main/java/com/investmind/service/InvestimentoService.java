@@ -3,24 +3,25 @@ package com.investmind.service;
 import com.investmind.dto.InvestimentoAtualizacaoDTO;
 import com.investmind.dto.InvestimentoCadastroDTO;
 import com.investmind.dto.InvestimentoResponseDTO;
+import com.investmind.dto.MovimentacaoCadastroDTO;
 import com.investmind.entity.Investimento;
-import com.investmind.entity.Movimentacao;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoAtivo;
 import com.investmind.enums.TipoMovimentacao;
 import com.investmind.exception.InvestimentoJaExisteException;
+import com.investmind.exception.InvestimentoComSaldoException;
 import com.investmind.exception.InvestimentoNaoEncontradoException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
 import com.investmind.repository.InvestimentoRepository;
-import com.investmind.repository.MovimentacaoRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -30,20 +31,21 @@ public class InvestimentoService {
     private final InvestimentoRepository investimentoRepository;
     private final UsuarioRepository usuarioRepository;
     private final BrapiClient brapiClient;
-    private final MovimentacaoRepository movimentacaoRepository;
+    private final MovimentacaoService movimentacaoService;
 
     public InvestimentoService(
             InvestimentoRepository investimentoRepository,
             UsuarioRepository usuarioRepository,
             BrapiClient brapiClient,
-            MovimentacaoRepository movimentacaoRepository
+            MovimentacaoService movimentacaoService
     ) {
         this.investimentoRepository = investimentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.brapiClient = brapiClient;
-        this.movimentacaoRepository = movimentacaoRepository;
+        this.movimentacaoService = movimentacaoService;
     }
 
+    @Transactional
     public InvestimentoResponseDTO cadastrar(
             String email,
             InvestimentoCadastroDTO dto
@@ -53,7 +55,7 @@ public class InvestimentoService {
         String ticker = dto.getTicker().trim().toUpperCase();
 
         boolean jaExiste = investimentoRepository
-                .findByUsuarioIdAndTicker(usuario.getId(), ticker)
+                .findByUsuarioIdAndTickerAndAtivoTrue(usuario.getId(), ticker)
                 .isPresent();
 
         if (jaExiste) {
@@ -75,39 +77,47 @@ public class InvestimentoService {
             nome = ticker;
         }
 
+        LocalDate dataCompra = dto.getDataCompra() == null
+                ? LocalDate.now()
+                : dto.getDataCompra();
+
         Investimento investimento = new Investimento();
         investimento.setUsuario(usuario);
         investimento.setTicker(ticker);
         investimento.setNome(nome);
         investimento.setTipoAtivo(dto.getTipoAtivo());
-        investimento.setQuantidade(dto.getQuantidade());
-        investimento.setPrecoMedio(dto.getPrecoMedio());
-        investimento.setDataCompra(dto.getDataCompra());
+        investimento.setQuantidade(BigDecimal.ZERO);
+        investimento.setPrecoMedio(BigDecimal.ZERO);
+        investimento.setDataCompra(dataCompra);
 
         Investimento salvo = investimentoRepository.save(investimento);
 
-        Movimentacao movimentacaoInicial = new Movimentacao();
-        movimentacaoInicial.setInvestimento(salvo);
+        MovimentacaoCadastroDTO movimentacaoInicial =
+                new MovimentacaoCadastroDTO();
         movimentacaoInicial.setTipo(TipoMovimentacao.COMPRA);
         movimentacaoInicial.setQuantidade(dto.getQuantidade());
         movimentacaoInicial.setPrecoUnitario(dto.getPrecoMedio());
-        movimentacaoInicial.setLucroRealizado(BigDecimal.ZERO);
-        movimentacaoInicial.setDataMovimentacao(
-                dto.getDataCompra() != null
-                        ? dto.getDataCompra().atStartOfDay()
-                        : LocalDateTime.now()
-        );
+        movimentacaoInicial.setDataMovimentacao(dataCompra.atStartOfDay());
+        movimentacaoInicial.setContaId(dto.getContaId());
+        movimentacaoService.registrar(email, salvo.getId(), movimentacaoInicial);
 
-        movimentacaoRepository.save(movimentacaoInicial);
-
-        return converterParaDTO(salvo, precoAtual);
+        Investimento atualizado = investimentoRepository
+                .findByIdAndUsuarioIdAndAtivoTrue(
+                        salvo.getId(),
+                        usuario.getId()
+                )
+                .orElseThrow(
+                        () -> new InvestimentoNaoEncontradoException(salvo.getId())
+                );
+        return converterParaDTO(atualizado, precoAtual);
     }
 
+    @Transactional(readOnly = true)
     public List<InvestimentoResponseDTO> listar(String email) {
         Usuario usuario = buscarUsuario(email);
 
         List<Investimento> investimentos =
-                investimentoRepository.findByUsuarioId(usuario.getId());
+                investimentoRepository.findByUsuarioIdAndAtivoTrue(usuario.getId());
 
         List<String> tickers = investimentos.stream()
                 .filter(i -> usaCotacaoBrapiB3(i.getTipoAtivo()))
@@ -145,6 +155,7 @@ public class InvestimentoService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public InvestimentoResponseDTO buscarPorId(
             String email,
             Long investimentoId
@@ -152,12 +163,16 @@ public class InvestimentoService {
         Usuario usuario = buscarUsuario(email);
 
         Investimento investimento = investimentoRepository
-                .findByIdAndUsuarioId(investimentoId, usuario.getId())
+                .findByIdAndUsuarioIdAndAtivoTrue(
+                        investimentoId,
+                        usuario.getId()
+                )
                 .orElseThrow(() -> new InvestimentoNaoEncontradoException(investimentoId));
 
         return converterComCotacaoAtual(investimento);
     }
 
+    @Transactional
     public void deletar(
             String email,
             Long investimentoId
@@ -165,12 +180,18 @@ public class InvestimentoService {
         Usuario usuario = buscarUsuario(email);
 
         Investimento investimento = investimentoRepository
-                .findByIdAndUsuarioId(investimentoId, usuario.getId())
+                .buscarAtivoParaAtualizacao(investimentoId, usuario.getId())
                 .orElseThrow(() -> new InvestimentoNaoEncontradoException(investimentoId));
 
-        investimentoRepository.delete(investimento);
+        if (investimento.getQuantidade().compareTo(BigDecimal.ZERO) != 0) {
+            throw new InvestimentoComSaldoException();
+        }
+
+        investimento.desativar();
+        investimentoRepository.save(investimento);
     }
 
+    @Transactional
     public InvestimentoResponseDTO atualizar(
             String email,
             Long investimentoId,
@@ -179,11 +200,10 @@ public class InvestimentoService {
         Usuario usuario = buscarUsuario(email);
 
         Investimento investimento = investimentoRepository
-                .findByIdAndUsuarioId(investimentoId, usuario.getId())
+                .buscarAtivoParaAtualizacao(investimentoId, usuario.getId())
                 .orElseThrow(() -> new InvestimentoNaoEncontradoException(investimentoId));
 
         investimento.setTipoAtivo(dto.getTipoAtivo());
-        investimento.setDataCompra(dto.getDataCompra());
 
         Investimento atualizado = investimentoRepository.save(investimento);
         return converterComCotacaoAtual(atualizado);

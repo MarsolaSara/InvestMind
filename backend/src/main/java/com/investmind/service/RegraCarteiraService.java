@@ -44,7 +44,7 @@ public class RegraCarteiraService {
 
         List<Investimento> investimentos =
                 investimentoRepository
-                        .findByUsuarioId(
+                        .findByUsuarioIdAndAtivoTrue(
                                 usuario.getId()
                         );
 

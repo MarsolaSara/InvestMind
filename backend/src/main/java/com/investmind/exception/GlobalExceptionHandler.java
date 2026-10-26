@@ -304,7 +304,9 @@ public class GlobalExceptionHandler {
             TipoLancamentoManualInvalidoException.class,
             PeriodoRecorrenciaInvalidoException.class,
             TipoRecorrenciaInvalidoException.class,
-            DataPagamentoFaturaInvalidaException.class
+            DataPagamentoFaturaInvalidaException.class,
+            DataMovimentacaoInvalidaException.class,
+            ValorMovimentacaoInvalidoException.class
     })
     public ResponseEntity<ErroResponse> regraFinanceiraInvalida(
             RuntimeException exception
@@ -472,6 +474,22 @@ public class GlobalExceptionHandler {
                 LocalDateTime.now(),
                 HttpStatus.CONFLICT.value(),
                 "Orçamento mensal já existente",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler({
+            MovimentacaoRetroativaNaoPermitidaException.class,
+            InvestimentoComSaldoException.class
+    })
+    public ResponseEntity<ErroResponse> operacaoInvestimentoInvalida(
+            RuntimeException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Operação de investimento inválida",
                 exception.getMessage()
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);

@@ -2,13 +2,23 @@ package com.investmind.service;
 
 import com.investmind.dto.MovimentacaoCadastroDTO;
 import com.investmind.dto.MovimentacaoResponseDTO;
+import com.investmind.entity.ContaFinanceira;
 import com.investmind.entity.Investimento;
+import com.investmind.entity.LancamentoFinanceiro;
 import com.investmind.entity.Movimentacao;
 import com.investmind.entity.Usuario;
+import com.investmind.enums.OrigemLancamento;
+import com.investmind.enums.StatusLancamento;
+import com.investmind.enums.TipoLancamento;
 import com.investmind.enums.TipoMovimentacao;
+import com.investmind.exception.DataMovimentacaoInvalidaException;
 import com.investmind.exception.InvestimentoNaoEncontradoException;
+import com.investmind.exception.MovimentacaoRetroativaNaoPermitidaException;
 import com.investmind.exception.SaldoInsuficienteException;
+import com.investmind.exception.UsuarioNaoEncontradoException;
+import com.investmind.exception.ValorMovimentacaoInvalidoException;
 import com.investmind.repository.InvestimentoRepository;
+import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.MovimentacaoRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
@@ -22,18 +32,27 @@ import java.util.List;
 @Service
 public class MovimentacaoService {
 
+    private static final BigDecimal VALOR_MAXIMO_EXCLUSIVO =
+            new BigDecimal("100000000000000000");
+
     private final MovimentacaoRepository movimentacaoRepository;
     private final InvestimentoRepository investimentoRepository;
+    private final LancamentoFinanceiroRepository lancamentoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final ContaFinanceiraService contaService;
 
     public MovimentacaoService(
             MovimentacaoRepository movimentacaoRepository,
             InvestimentoRepository investimentoRepository,
-            UsuarioRepository usuarioRepository
+            LancamentoFinanceiroRepository lancamentoRepository,
+            UsuarioRepository usuarioRepository,
+            ContaFinanceiraService contaService
     ) {
         this.movimentacaoRepository = movimentacaoRepository;
         this.investimentoRepository = investimentoRepository;
+        this.lancamentoRepository = lancamentoRepository;
         this.usuarioRepository = usuarioRepository;
+        this.contaService = contaService;
     }
 
     @Transactional
@@ -42,100 +61,90 @@ public class MovimentacaoService {
             Long investimentoId,
             MovimentacaoCadastroDTO dto
     ) {
-
         Usuario usuario = buscarUsuario(email);
+        Investimento investimento = investimentoRepository
+                .buscarAtivoParaAtualizacao(investimentoId, usuario.getId())
+                .orElseThrow(
+                        () -> new InvestimentoNaoEncontradoException(investimentoId)
+                );
 
-        Investimento investimento =
-                investimentoRepository
-                        .findByIdAndUsuarioId(
-                                investimentoId,
-                                usuario.getId()
-                        )
-                        .orElseThrow(
-                                () -> new InvestimentoNaoEncontradoException(
-                                        investimentoId
-                                )
-                        );
+        LocalDateTime dataMovimentacao = dto.getDataMovimentacao() == null
+                ? LocalDateTime.now()
+                : dto.getDataMovimentacao();
+        validarDataMovimentacao(investimento, dataMovimentacao);
 
-        BigDecimal lucroRealizado = BigDecimal.ZERO;
+        ContaFinanceira conta = contaService.buscarContaDoUsuario(
+                usuario.getId(),
+                dto.getContaId()
+        );
+        contaService.validarDataLancamento(
+                conta,
+                dataMovimentacao.toLocalDate()
+        );
 
+        BigDecimal valorTotal = calcularValorTotal(
+                dto.getQuantidade(),
+                dto.getPrecoUnitario()
+        );
+        BigDecimal lucroRealizado = processarPosicao(investimento, dto);
+        investimentoRepository.save(investimento);
+
+        Movimentacao movimentacao = new Movimentacao();
+        movimentacao.setInvestimento(investimento);
+        movimentacao.setConta(conta);
+        movimentacao.setTipo(dto.getTipo());
+        movimentacao.setQuantidade(dto.getQuantidade());
+        movimentacao.setPrecoUnitario(dto.getPrecoUnitario());
+        movimentacao.setLucroRealizado(lucroRealizado);
+        movimentacao.setDataMovimentacao(dataMovimentacao);
+        Movimentacao salva = movimentacaoRepository.save(movimentacao);
+
+        lancamentoRepository.save(criarLancamento(salva, valorTotal));
+        notificarSaldoNegativo(conta);
+        return converter(salva);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MovimentacaoResponseDTO> listar(
+            String email,
+            Long investimentoId
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        investimentoRepository
+                .findByIdAndUsuarioId(investimentoId, usuario.getId())
+                .orElseThrow(
+                        () -> new InvestimentoNaoEncontradoException(investimentoId)
+                );
+
+        return movimentacaoRepository
+                .findByInvestimentoIdOrderByDataMovimentacaoDesc(investimentoId)
+                .stream()
+                .map(this::converter)
+                .toList();
+    }
+
+    private BigDecimal processarPosicao(
+            Investimento investimento,
+            MovimentacaoCadastroDTO dto
+    ) {
         if (dto.getTipo() == TipoMovimentacao.COMPRA) {
-
             processarCompra(
                     investimento,
                     dto.getQuantidade(),
                     dto.getPrecoUnitario()
             );
-
-        } else if (dto.getTipo() == TipoMovimentacao.VENDA) {
-
-            validarVenda(
-                    investimento,
-                    dto.getQuantidade()
-            );
-
-            lucroRealizado =
-                    calcularLucroVenda(
-                            investimento,
-                            dto.getQuantidade(),
-                            dto.getPrecoUnitario()
-                    );
-
-            processarVenda(
-                    investimento,
-                    dto.getQuantidade()
-            );
+            return BigDecimal.ZERO;
         }
 
-        investimentoRepository.save(investimento);
-
-        Movimentacao movimentacao =
-                new Movimentacao();
-
-        movimentacao.setInvestimento(investimento);
-        movimentacao.setTipo(dto.getTipo());
-        movimentacao.setQuantidade(dto.getQuantidade());
-        movimentacao.setPrecoUnitario(dto.getPrecoUnitario());
-        movimentacao.setLucroRealizado(lucroRealizado);
-
-        movimentacao.setDataMovimentacao(
-                dto.getDataMovimentacao() != null
-                        ? dto.getDataMovimentacao()
-                        : LocalDateTime.now()
+        validarVenda(investimento, dto.getQuantidade());
+        BigDecimal lucro = calcularLucroVenda(
+                investimento,
+                dto.getQuantidade(),
+                dto.getPrecoUnitario()
         );
-
-        Movimentacao salva =
-                movimentacaoRepository.save(movimentacao);
-
-        return converter(salva);
-    }
-
-    public List<MovimentacaoResponseDTO> listar(
-            String email,
-            Long investimentoId
-    ) {
-
-        Usuario usuario =
-                buscarUsuario(email);
-
-        investimentoRepository
-                .findByIdAndUsuarioId(
-                        investimentoId,
-                        usuario.getId()
-                )
-                .orElseThrow(
-                        () -> new InvestimentoNaoEncontradoException(
-                                investimentoId
-                        )
-                );
-
-        return movimentacaoRepository
-                .findByInvestimentoIdOrderByDataMovimentacaoDesc(
-                        investimentoId
-                )
-                .stream()
-                .map(this::converter)
-                .toList();
+        validarFaixaMonetaria(lucro.abs());
+        processarVenda(investimento, dto.getQuantidade());
+        return lucro;
     }
 
     private void processarCompra(
@@ -143,71 +152,25 @@ public class MovimentacaoService {
             BigDecimal quantidadeCompra,
             BigDecimal precoCompra
     ) {
+        BigDecimal quantidadeAtual = valorOuZero(investimento.getQuantidade());
+        BigDecimal precoMedioAtual = valorOuZero(investimento.getPrecoMedio());
+        BigDecimal custoAtual = quantidadeAtual.multiply(precoMedioAtual);
+        BigDecimal custoNovaCompra = quantidadeCompra.multiply(precoCompra);
+        BigDecimal novaQuantidade = quantidadeAtual.add(quantidadeCompra);
+        BigDecimal novoPrecoMedio = custoAtual
+                .add(custoNovaCompra)
+                .divide(novaQuantidade, 4, RoundingMode.HALF_UP);
 
-        BigDecimal quantidadeAtual =
-                investimento.getQuantidade();
-
-        BigDecimal precoMedioAtual =
-                investimento.getPrecoMedio();
-
-        if (quantidadeAtual == null) {
-            quantidadeAtual = BigDecimal.ZERO;
-        }
-
-        if (precoMedioAtual == null) {
-            precoMedioAtual = BigDecimal.ZERO;
-        }
-
-        BigDecimal custoAtual =
-                quantidadeAtual.multiply(
-                        precoMedioAtual
-                );
-
-        BigDecimal custoNovaCompra =
-                quantidadeCompra.multiply(
-                        precoCompra
-                );
-
-        BigDecimal novaQuantidade =
-                quantidadeAtual.add(
-                        quantidadeCompra
-                );
-
-        BigDecimal novoPrecoMedio =
-                custoAtual
-                        .add(custoNovaCompra)
-                        .divide(
-                                novaQuantidade,
-                                4,
-                                RoundingMode.HALF_UP
-                        );
-
-        investimento.setQuantidade(
-                novaQuantidade
-        );
-
-        investimento.setPrecoMedio(
-                novoPrecoMedio
-        );
+        investimento.setQuantidade(novaQuantidade);
+        investimento.setPrecoMedio(novoPrecoMedio);
     }
 
     private void validarVenda(
             Investimento investimento,
             BigDecimal quantidadeVenda
     ) {
-
-        BigDecimal quantidadeAtual =
-                investimento.getQuantidade();
-
-        if (quantidadeAtual == null) {
-            quantidadeAtual = BigDecimal.ZERO;
-        }
-
-        if (
-                quantidadeVenda.compareTo(
-                        quantidadeAtual
-                ) > 0
-        ) {
+        BigDecimal quantidadeAtual = valorOuZero(investimento.getQuantidade());
+        if (quantidadeVenda.compareTo(quantidadeAtual) > 0) {
             throw new SaldoInsuficienteException();
         }
     }
@@ -217,101 +180,126 @@ public class MovimentacaoService {
             BigDecimal quantidadeVenda,
             BigDecimal precoVenda
     ) {
-
-        BigDecimal precoMedio =
-                investimento.getPrecoMedio();
-
-        if (precoMedio == null) {
-            precoMedio = BigDecimal.ZERO;
-        }
-
-        BigDecimal diferenca =
-                precoVenda.subtract(
-                        precoMedio
-                );
-
-        return diferenca.multiply(
-                quantidadeVenda
-        );
+        BigDecimal precoMedio = valorOuZero(investimento.getPrecoMedio());
+        return precoVenda
+                .subtract(precoMedio)
+                .multiply(quantidadeVenda)
+                .setScale(4, RoundingMode.HALF_UP);
     }
 
     private void processarVenda(
             Investimento investimento,
             BigDecimal quantidadeVenda
     ) {
+        BigDecimal novaQuantidade = investimento.getQuantidade()
+                .subtract(quantidadeVenda);
+        investimento.setQuantidade(novaQuantidade);
+        if (novaQuantidade.compareTo(BigDecimal.ZERO) == 0) {
+            investimento.setPrecoMedio(BigDecimal.ZERO);
+        }
+    }
 
-        BigDecimal quantidadeAtual =
-                investimento.getQuantidade();
+    private void validarDataMovimentacao(
+            Investimento investimento,
+            LocalDateTime dataMovimentacao
+    ) {
+        if (dataMovimentacao.isAfter(LocalDateTime.now())) {
+            throw new DataMovimentacaoInvalidaException();
+        }
 
-        BigDecimal novaQuantidade =
-                quantidadeAtual.subtract(
-                        quantidadeVenda
-                );
+        movimentacaoRepository
+                .findTopByInvestimentoIdOrderByDataMovimentacaoDescIdDesc(
+                        investimento.getId()
+                )
+                .map(Movimentacao::getDataMovimentacao)
+                .filter(dataMovimentacao::isBefore)
+                .ifPresent(ultimaData -> {
+                    throw new MovimentacaoRetroativaNaoPermitidaException();
+                });
+    }
 
-        investimento.setQuantidade(
-                novaQuantidade
+    private BigDecimal calcularValorTotal(
+            BigDecimal quantidade,
+            BigDecimal precoUnitario
+    ) {
+        BigDecimal total = quantidade
+                .multiply(precoUnitario)
+                .setScale(2, RoundingMode.HALF_UP);
+        if (total.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ValorMovimentacaoInvalidoException();
+        }
+        validarFaixaMonetaria(total);
+        return total;
+    }
+
+    private void validarFaixaMonetaria(BigDecimal valor) {
+        if (valor.compareTo(VALOR_MAXIMO_EXCLUSIVO) >= 0) {
+            throw new ValorMovimentacaoInvalidoException();
+        }
+    }
+
+    private LancamentoFinanceiro criarLancamento(
+            Movimentacao movimentacao,
+            BigDecimal valorTotal
+    ) {
+        boolean compra = movimentacao.getTipo() == TipoMovimentacao.COMPRA;
+        LancamentoFinanceiro lancamento = new LancamentoFinanceiro();
+        lancamento.setUsuario(movimentacao.getInvestimento().getUsuario());
+        lancamento.setConta(movimentacao.getConta());
+        lancamento.setMovimentacao(movimentacao);
+        lancamento.setTipo(
+                compra ? TipoLancamento.INVESTIMENTO : TipoLancamento.RESGATE
         );
-
-        if (
-                novaQuantidade.compareTo(
-                        BigDecimal.ZERO
-                ) == 0
-        ) {
-
-            investimento.setPrecoMedio(
-                    BigDecimal.ZERO
-            );
-        }
+        lancamento.setCategoria(null);
+        lancamento.setDescricao(
+                (compra ? "Compra de " : "Venda de ")
+                        + movimentacao.getInvestimento().getTicker()
+        );
+        lancamento.setValor(valorTotal);
+        lancamento.setDataLancamento(
+                movimentacao.getDataMovimentacao().toLocalDate()
+        );
+        lancamento.setStatus(StatusLancamento.EFETIVADO);
+        lancamento.setOrigem(OrigemLancamento.INVESTIMENTO);
+        lancamento.setReferenciaExterna(
+                "INVESTIMENTO:" + movimentacao.getId()
+                        + ":" + movimentacao.getTipo()
+        );
+        return lancamento;
     }
 
-    private Usuario buscarUsuario(
-            String email
-    ) {
-
-        return usuarioRepository
-                .findByEmail(email)
-                .orElseThrow(
-                        () -> new RuntimeException(
-                                "Usuário autenticado não encontrado"
-                        )
-                );
+    private void notificarSaldoNegativo(ContaFinanceira conta) {
+        BigDecimal saldo = contaService.calcularSaldoAtual(conta);
+        contaService.notificarSaldoNegativoSeNecessario(conta, saldo);
     }
 
-    private MovimentacaoResponseDTO converter(
-            Movimentacao movimentacao
-    ) {
+    private Usuario buscarUsuario(String email) {
+        return usuarioRepository.findByEmail(email)
+                .orElseThrow(() -> new UsuarioNaoEncontradoException(email));
+    }
 
-        BigDecimal valorTotal =
-                movimentacao
-                        .getQuantidade()
-                        .multiply(
-                                movimentacao.getPrecoUnitario()
-                        );
+    private BigDecimal valorOuZero(BigDecimal valor) {
+        return valor == null ? BigDecimal.ZERO : valor;
+    }
 
-        BigDecimal lucroRealizado =
-                movimentacao.getLucroRealizado();
-
-        if (lucroRealizado == null) {
-            lucroRealizado = BigDecimal.ZERO;
-        }
+    private MovimentacaoResponseDTO converter(Movimentacao movimentacao) {
+        BigDecimal valorTotal = movimentacao.getQuantidade()
+                .multiply(movimentacao.getPrecoUnitario())
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal lucroRealizado = valorOuZero(
+                movimentacao.getLucroRealizado()
+        ).setScale(2, RoundingMode.HALF_UP);
 
         return new MovimentacaoResponseDTO(
                 movimentacao.getId(),
                 movimentacao.getTipo(),
                 movimentacao.getQuantidade(),
                 movimentacao.getPrecoUnitario(),
-
-                valorTotal.setScale(
-                        2,
-                        RoundingMode.HALF_UP
-                ),
-
-                lucroRealizado.setScale(
-                        2,
-                        RoundingMode.HALF_UP
-                ),
-
-                movimentacao.getDataMovimentacao()
+                valorTotal,
+                lucroRealizado,
+                movimentacao.getDataMovimentacao(),
+                movimentacao.getConta().getId(),
+                movimentacao.getConta().getNome()
         );
     }
 }

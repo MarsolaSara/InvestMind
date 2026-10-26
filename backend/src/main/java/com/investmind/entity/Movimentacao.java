@@ -14,9 +14,17 @@ public class Movimentacao {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "investimento_id", nullable = false)
     private Investimento investimento;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "conta_id", nullable = false)
+    private ContaFinanceira conta;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
@@ -38,20 +46,28 @@ public class Movimentacao {
 
     @Column(
             name = "lucro_realizado",
-            precision = 19,
+            precision = 21,
             scale = 4
     )
     private BigDecimal lucroRealizado;
+
+    @Column(name = "data_criacao", nullable = false)
+    private LocalDateTime dataCriacao;
 
     @PrePersist
     public void prePersist() {
         if (dataMovimentacao == null) {
             dataMovimentacao = LocalDateTime.now();
         }
+        dataCriacao = LocalDateTime.now();
     }
 
     public Long getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public Investimento getInvestimento() {
@@ -60,6 +76,14 @@ public class Movimentacao {
 
     public void setInvestimento(Investimento investimento) {
         this.investimento = investimento;
+    }
+
+    public ContaFinanceira getConta() {
+        return conta;
+    }
+
+    public void setConta(ContaFinanceira conta) {
+        this.conta = conta;
     }
 
     public TipoMovimentacao getTipo() {
@@ -100,5 +124,9 @@ public class Movimentacao {
 
     public void setLucroRealizado(BigDecimal lucroRealizado) {
         this.lucroRealizado = lucroRealizado;
+    }
+
+    public LocalDateTime getDataCriacao() {
+        return dataCriacao;
     }
 }

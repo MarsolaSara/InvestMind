@@ -19,16 +19,22 @@ public class InvestimentoCadastroDTO {
             value = "0.00000001",
             message = "A quantidade deve ser maior que zero"
     )
+    @Digits(integer = 11, fraction = 8, message = "A quantidade possui formato inválido")
     private BigDecimal quantidade;
 
     @NotNull(message = "O preço médio é obrigatório")
     @DecimalMin(
-            value = "0.01",
+            value = "0.0001",
             message = "O preço médio deve ser maior que zero"
     )
+    @Digits(integer = 15, fraction = 4, message = "O preço possui formato inválido")
     private BigDecimal precoMedio;
 
+    @PastOrPresent(message = "A data da compra não pode estar no futuro")
     private LocalDate dataCompra;
+
+    @NotNull(message = "A conta financeira é obrigatória")
+    private Long contaId;
 
     public String getTicker() {
         return ticker;
@@ -68,5 +74,13 @@ public class InvestimentoCadastroDTO {
 
     public void setDataCompra(LocalDate dataCompra) {
         this.dataCompra = dataCompra;
+    }
+
+    public Long getContaId() {
+        return contaId;
+    }
+
+    public void setContaId(Long contaId) {
+        this.contaId = contaId;
     }
 }
