@@ -23,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,6 +51,9 @@ class CompraCartaoServiceTest {
     @Mock
     private FaturaCartaoService faturaService;
 
+    @Mock
+    private OrcamentoMensalService orcamentoService;
+
     private CompraCartaoService service;
     private Usuario usuario;
     private CartaoCredito cartao;
@@ -61,7 +65,8 @@ class CompraCartaoServiceTest {
                 parcelaRepository,
                 usuarioRepository,
                 cartaoService,
-                faturaService
+                faturaService,
+                orcamentoService
         );
 
         usuario = new Usuario();
@@ -166,6 +171,21 @@ class CompraCartaoServiceTest {
                 parcelas.stream()
                         .map(ParcelaCartao::getDataVencimento)
                         .toList()
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.EDUCACAO,
+                YearMonth.of(2026, 1)
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.EDUCACAO,
+                YearMonth.of(2026, 2)
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.EDUCACAO,
+                YearMonth.of(2026, 3)
         );
     }
 

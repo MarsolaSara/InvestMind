@@ -32,17 +32,20 @@ public class RecorrenciaFinanceiraService {
     private final LancamentoFinanceiroRepository lancamentoRepository;
     private final UsuarioRepository usuarioRepository;
     private final ContaFinanceiraService contaService;
+    private final OrcamentoMensalService orcamentoService;
 
     public RecorrenciaFinanceiraService(
             RecorrenciaFinanceiraRepository recorrenciaRepository,
             LancamentoFinanceiroRepository lancamentoRepository,
             UsuarioRepository usuarioRepository,
-            ContaFinanceiraService contaService
+            ContaFinanceiraService contaService,
+            OrcamentoMensalService orcamentoService
     ) {
         this.recorrenciaRepository = recorrenciaRepository;
         this.lancamentoRepository = lancamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.contaService = contaService;
+        this.orcamentoService = orcamentoService;
     }
 
     @Transactional
@@ -166,6 +169,13 @@ public class RecorrenciaFinanceiraService {
                 lancamentoRepository.save(
                         criarLancamento(recorrencia, dataGeracao, referencia)
                 );
+                if (recorrencia.getTipo() == TipoLancamento.DESPESA) {
+                    orcamentoService.avaliar(
+                            recorrencia.getUsuario().getId(),
+                            recorrencia.getCategoria(),
+                            YearMonth.from(dataGeracao)
+                    );
+                }
                 geradas++;
             }
 

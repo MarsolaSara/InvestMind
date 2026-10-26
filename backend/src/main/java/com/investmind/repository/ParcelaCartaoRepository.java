@@ -1,6 +1,7 @@
 package com.investmind.repository;
 
 import com.investmind.entity.ParcelaCartao;
+import com.investmind.enums.CategoriaFinanceira;
 import com.investmind.enums.StatusParcelaCartao;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -9,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 
@@ -62,5 +64,21 @@ public interface ParcelaCartaoRepository
     BigDecimal somarTotalFatura(
             @Param("faturaId") Long faturaId,
             @Param("statusCancelado") StatusParcelaCartao statusCancelado
+    );
+
+    @Query("""
+            SELECT COALESCE(SUM(p.valor), 0)
+            FROM ParcelaCartao p
+            WHERE p.cartao.usuario.id = :usuarioId
+              AND p.compra.categoria = :categoria
+              AND p.status <> :statusCancelado
+              AND p.dataVencimento BETWEEN :inicio AND :fim
+            """)
+    BigDecimal somarPorUsuarioCategoriaEVencimento(
+            @Param("usuarioId") Long usuarioId,
+            @Param("categoria") CategoriaFinanceira categoria,
+            @Param("statusCancelado") StatusParcelaCartao statusCancelado,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim
     );
 }

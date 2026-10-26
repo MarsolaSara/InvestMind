@@ -450,4 +450,30 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
     }
+
+    @ExceptionHandler(OrcamentoMensalNaoEncontradoException.class)
+    public ResponseEntity<ErroResponse> orcamentoNaoEncontrado(
+            OrcamentoMensalNaoEncontradoException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                "Orçamento mensal não encontrado",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(erro);
+    }
+
+    @ExceptionHandler(OrcamentoMensalJaExisteException.class)
+    public ResponseEntity<ErroResponse> orcamentoJaExiste(
+            OrcamentoMensalJaExisteException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Orçamento mensal já existente",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
 }

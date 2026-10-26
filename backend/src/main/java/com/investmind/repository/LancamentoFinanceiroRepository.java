@@ -1,6 +1,7 @@
 package com.investmind.repository;
 
 import com.investmind.entity.LancamentoFinanceiro;
+import com.investmind.enums.CategoriaFinanceira;
 import com.investmind.enums.OrigemLancamento;
 import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
@@ -58,6 +59,24 @@ public interface LancamentoFinanceiroRepository
             @Param("contaId") Long contaId,
             @Param("status") StatusLancamento status,
             @Param("tipos") Collection<TipoLancamento> tipos,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim
+    );
+
+    @Query("""
+            SELECT COALESCE(SUM(l.valor), 0)
+            FROM LancamentoFinanceiro l
+            WHERE l.usuario.id = :usuarioId
+              AND l.categoria = :categoria
+              AND l.tipo = :tipo
+              AND l.status = :status
+              AND l.dataLancamento BETWEEN :inicio AND :fim
+            """)
+    BigDecimal somarPorUsuarioCategoriaTipoEPeriodo(
+            @Param("usuarioId") Long usuarioId,
+            @Param("categoria") CategoriaFinanceira categoria,
+            @Param("tipo") TipoLancamento tipo,
+            @Param("status") StatusLancamento status,
             @Param("inicio") LocalDate inicio,
             @Param("fim") LocalDate fim
     );

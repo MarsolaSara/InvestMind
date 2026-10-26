@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,17 +39,20 @@ public class LancamentoFinanceiroService {
     private final UsuarioRepository usuarioRepository;
     private final MovimentacaoRepository movimentacaoRepository;
     private final ContaFinanceiraService contaService;
+    private final OrcamentoMensalService orcamentoService;
 
     public LancamentoFinanceiroService(
             LancamentoFinanceiroRepository lancamentoRepository,
             UsuarioRepository usuarioRepository,
             MovimentacaoRepository movimentacaoRepository,
-            ContaFinanceiraService contaService
+            ContaFinanceiraService contaService,
+            OrcamentoMensalService orcamentoService
     ) {
         this.lancamentoRepository = lancamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.movimentacaoRepository = movimentacaoRepository;
         this.contaService = contaService;
+        this.orcamentoService = orcamentoService;
     }
 
     @Transactional
@@ -81,6 +85,14 @@ public class LancamentoFinanceiroService {
         lancamento.setOrigem(OrigemLancamento.MANUAL);
 
         LancamentoFinanceiro salvo = lancamentoRepository.save(lancamento);
+
+        if (salvo.getTipo() == TipoLancamento.DESPESA) {
+            orcamentoService.avaliar(
+                    usuario.getId(),
+                    salvo.getCategoria(),
+                    YearMonth.from(salvo.getDataLancamento())
+            );
+        }
 
         BigDecimal saldoAtual = contaService.calcularSaldoAtual(conta);
         contaService.notificarSaldoNegativoSeNecessario(conta, saldoAtual);

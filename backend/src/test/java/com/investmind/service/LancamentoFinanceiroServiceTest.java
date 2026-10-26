@@ -23,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +46,9 @@ class LancamentoFinanceiroServiceTest {
     @Mock
     private ContaFinanceiraService contaService;
 
+    @Mock
+    private OrcamentoMensalService orcamentoService;
+
     private LancamentoFinanceiroService service;
     private Usuario usuario;
     private ContaFinanceira conta;
@@ -55,7 +59,8 @@ class LancamentoFinanceiroServiceTest {
                 lancamentoRepository,
                 usuarioRepository,
                 movimentacaoRepository,
-                contaService
+                contaService,
+                orcamentoService
         );
 
         usuario = new Usuario();
@@ -98,6 +103,11 @@ class LancamentoFinanceiroServiceTest {
         verify(contaService).notificarSaldoNegativoSeNecessario(
                 conta,
                 new BigDecimal("-50.00")
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.MORADIA,
+                YearMonth.of(2026, 1)
         );
     }
 

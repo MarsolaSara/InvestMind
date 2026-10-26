@@ -28,19 +28,22 @@ public class CompraCartaoService {
     private final UsuarioRepository usuarioRepository;
     private final CartaoCreditoService cartaoService;
     private final FaturaCartaoService faturaService;
+    private final OrcamentoMensalService orcamentoService;
 
     public CompraCartaoService(
             CompraCartaoRepository compraRepository,
             ParcelaCartaoRepository parcelaRepository,
             UsuarioRepository usuarioRepository,
             CartaoCreditoService cartaoService,
-            FaturaCartaoService faturaService
+            FaturaCartaoService faturaService,
+            OrcamentoMensalService orcamentoService
     ) {
         this.compraRepository = compraRepository;
         this.parcelaRepository = parcelaRepository;
         this.usuarioRepository = usuarioRepository;
         this.cartaoService = cartaoService;
         this.faturaService = faturaService;
+        this.orcamentoService = orcamentoService;
     }
 
     @Transactional
@@ -73,6 +76,15 @@ public class CompraCartaoService {
 
         List<ParcelaCartao> parcelas = criarParcelas(salva);
         parcelas = parcelaRepository.saveAll(parcelas);
+        parcelas.stream()
+                .map(ParcelaCartao::getDataVencimento)
+                .map(YearMonth::from)
+                .distinct()
+                .forEach(competencia -> orcamentoService.avaliar(
+                        usuario.getId(),
+                        salva.getCategoria(),
+                        competencia
+                ));
         return converter(salva, parcelas);
     }
 

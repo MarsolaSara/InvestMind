@@ -20,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,6 +43,9 @@ class RecorrenciaFinanceiraServiceTest {
     @Mock
     private ContaFinanceiraService contaService;
 
+    @Mock
+    private OrcamentoMensalService orcamentoService;
+
     private RecorrenciaFinanceiraService service;
 
     @BeforeEach
@@ -50,7 +54,8 @@ class RecorrenciaFinanceiraServiceTest {
                 recorrenciaRepository,
                 lancamentoRepository,
                 usuarioRepository,
-                contaService
+                contaService,
+                orcamentoService
         );
     }
 
@@ -117,6 +122,21 @@ class RecorrenciaFinanceiraServiceTest {
                 "RECORRENCIA:40:2026-02-28",
                 "RECORRENCIA:40:2026-03-31"
         ), referencias);
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.ASSINATURAS,
+                YearMonth.of(2026, 1)
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.ASSINATURAS,
+                YearMonth.of(2026, 2)
+        );
+        verify(orcamentoService).avaliar(
+                1L,
+                CategoriaFinanceira.ASSINATURAS,
+                YearMonth.of(2026, 3)
+        );
     }
 
     @Test
