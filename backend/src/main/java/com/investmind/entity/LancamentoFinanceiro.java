@@ -44,6 +44,10 @@ public class LancamentoFinanceiro {
     @JoinColumn(name = "recorrencia_id")
     private RecorrenciaFinanceira recorrencia;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pagamento_fatura_id", unique = true)
+    private PagamentoFatura pagamentoFatura;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private TipoLancamento tipo;
@@ -162,6 +166,14 @@ public class LancamentoFinanceiro {
             RecorrenciaFinanceira recorrencia
     ) {
         this.recorrencia = recorrencia;
+    }
+
+    public PagamentoFatura getPagamentoFatura() {
+        return pagamentoFatura;
+    }
+
+    public void setPagamentoFatura(PagamentoFatura pagamentoFatura) {
+        this.pagamentoFatura = pagamentoFatura;
     }
 
     public TipoLancamento getTipo() {

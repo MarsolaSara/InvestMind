@@ -15,15 +15,35 @@ import java.util.Optional;
 public interface FaturaCartaoRepository
         extends JpaRepository<FaturaCartao, Long> {
 
-    Optional<FaturaCartao> findByCartaoIdAndAnoAndMes(
-            Long cartaoId,
-            Integer ano,
-            Integer mes
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT f
+            FROM FaturaCartao f
+            WHERE f.cartao.id = :cartaoId
+              AND f.ano = :ano
+              AND f.mes = :mes
+            """)
+    Optional<FaturaCartao> buscarPorCartaoECompetenciaParaAtualizacao(
+            @Param("cartaoId") Long cartaoId,
+            @Param("ano") Integer ano,
+            @Param("mes") Integer mes
     );
 
     Optional<FaturaCartao> findByIdAndCartaoUsuarioId(
             Long id,
             Long usuarioId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT f
+            FROM FaturaCartao f
+            WHERE f.id = :id
+              AND f.cartao.usuario.id = :usuarioId
+            """)
+    Optional<FaturaCartao> buscarPorIdEUsuarioParaAtualizacao(
+            @Param("id") Long id,
+            @Param("usuarioId") Long usuarioId
     );
 
     List<FaturaCartao> findByCartaoUsuarioIdOrderByAnoDescMesDesc(

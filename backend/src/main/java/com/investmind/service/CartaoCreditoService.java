@@ -124,9 +124,22 @@ public class CartaoCreditoService {
             Long usuarioId,
             Long cartaoId
     ) {
+        CartaoCredito cartao = buscarDoUsuarioParaAtualizacao(
+                usuarioId,
+                cartaoId
+        );
+        if (cartao.getStatus() != StatusCartao.ATIVO) {
+            throw new CartaoNaoEncontradoException(cartaoId);
+        }
+        return cartao;
+    }
+
+    public CartaoCredito buscarDoUsuarioParaAtualizacao(
+            Long usuarioId,
+            Long cartaoId
+    ) {
         return cartaoRepository
                 .buscarPorIdEUsuarioParaAtualizacao(cartaoId, usuarioId)
-                .filter(item -> item.getStatus() == StatusCartao.ATIVO)
                 .orElseThrow(() -> new CartaoNaoEncontradoException(cartaoId));
     }
 

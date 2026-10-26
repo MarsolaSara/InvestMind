@@ -52,7 +52,7 @@ class FaturaCartaoServiceTest {
         fatura.setCartao(cartao);
         fatura.marcarPaga();
 
-        when(faturaRepository.findByCartaoIdAndAnoAndMes(
+        when(faturaRepository.buscarPorCartaoECompetenciaParaAtualizacao(
                 10L,
                 2026,
                 2

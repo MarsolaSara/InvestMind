@@ -60,6 +60,12 @@ public class ParcelaCartao {
         status = StatusParcelaCartao.PAGA;
     }
 
+    public void reabrirAposCancelamento() {
+        if (status == StatusParcelaCartao.PAGA) {
+            status = StatusParcelaCartao.PENDENTE;
+        }
+    }
+
     public Long getId() { return id; }
     public Long getVersion() { return version; }
     public CompraCartao getCompra() { return compra; }

@@ -45,7 +45,7 @@ public class FaturaCartaoService {
             LocalDate dataVencimento
     ) {
         FaturaCartao fatura = faturaRepository
-                .findByCartaoIdAndAnoAndMes(
+                .buscarPorCartaoECompetenciaParaAtualizacao(
                         cartao.getId(),
                         dataVencimento.getYear(),
                         dataVencimento.getMonthValue()

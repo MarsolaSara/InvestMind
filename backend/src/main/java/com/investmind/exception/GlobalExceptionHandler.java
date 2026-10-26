@@ -303,7 +303,8 @@ public class GlobalExceptionHandler {
             DataLancamentoInvalidaException.class,
             TipoLancamentoManualInvalidoException.class,
             PeriodoRecorrenciaInvalidoException.class,
-            TipoRecorrenciaInvalidoException.class
+            TipoRecorrenciaInvalidoException.class,
+            DataPagamentoFaturaInvalidaException.class
     })
     public ResponseEntity<ErroResponse> regraFinanceiraInvalida(
             RuntimeException exception
@@ -387,7 +388,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             CartaoNaoEncontradoException.class,
             CompraCartaoNaoEncontradaException.class,
-            FaturaCartaoNaoEncontradaException.class
+            FaturaCartaoNaoEncontradaException.class,
+            PagamentoFaturaNaoEncontradoException.class
     })
     public ResponseEntity<ErroResponse> recursoCartaoNaoEncontrado(
             RuntimeException exception
@@ -419,7 +421,10 @@ public class GlobalExceptionHandler {
             LimiteCartaoExcedidoException.class,
             ValorParcelasInvalidoException.class,
             FaturaJaPagaException.class,
-            CompraComParcelaPagaException.class
+            CompraComParcelaPagaException.class,
+            FaturaSemSaldoException.class,
+            PagamentoFaturaInconsistenteException.class,
+            LancamentoGerenciadoNaoPodeSerExcluidoException.class
     })
     public ResponseEntity<ErroResponse> operacaoCartaoInvalida(
             RuntimeException exception
@@ -431,5 +436,18 @@ public class GlobalExceptionHandler {
                 exception.getMessage()
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler(ContaPagamentoFaturaObrigatoriaException.class)
+    public ResponseEntity<ErroResponse> contaPagamentoObrigatoria(
+            ContaPagamentoFaturaObrigatoriaException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Conta de pagamento obrigatória",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
     }
 }

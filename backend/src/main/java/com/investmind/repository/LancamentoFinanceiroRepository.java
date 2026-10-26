@@ -36,6 +36,11 @@ public interface LancamentoFinanceiroRepository
             StatusLancamento status
     );
 
+    Optional<LancamentoFinanceiro> findByPagamentoFaturaIdAndStatusNot(
+            Long pagamentoFaturaId,
+            StatusLancamento status
+    );
+
     boolean existsByOrigemAndReferenciaExterna(
             OrigemLancamento origem,
             String referenciaExterna

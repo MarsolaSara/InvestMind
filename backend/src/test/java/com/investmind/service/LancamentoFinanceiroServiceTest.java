@@ -9,6 +9,7 @@ import com.investmind.enums.OrigemLancamento;
 import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
 import com.investmind.exception.CategoriaIncompativelException;
+import com.investmind.exception.LancamentoGerenciadoNaoPodeSerExcluidoException;
 import com.investmind.exception.TipoLancamentoManualInvalidoException;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.MovimentacaoRepository;
@@ -157,6 +158,28 @@ class LancamentoFinanceiroServiceTest {
         assertEquals(StatusLancamento.CANCELADO, lancamento.getStatus());
         verify(lancamentoRepository).save(lancamento);
         verify(lancamentoRepository, never()).delete(any());
+    }
+
+    @Test
+    void deveImpedirExclusaoDiretaDeLancamentoAutomatico() {
+        LancamentoFinanceiro lancamento = new LancamentoFinanceiro();
+        lancamento.setUsuario(usuario);
+        lancamento.setConta(conta);
+        lancamento.setStatus(StatusLancamento.EFETIVADO);
+        lancamento.setOrigem(OrigemLancamento.FATURA);
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(lancamentoRepository.findByIdAndUsuarioId(20L, 1L))
+                .thenReturn(Optional.of(lancamento));
+
+        assertThrows(
+                LancamentoGerenciadoNaoPodeSerExcluidoException.class,
+                () -> service.excluir("sara@email.com", 20L)
+        );
+
+        verify(lancamentoRepository, never()).save(any());
+        verifyNoInteractions(contaService);
     }
 
     private LancamentoFinanceiroCadastroDTO criarDto(

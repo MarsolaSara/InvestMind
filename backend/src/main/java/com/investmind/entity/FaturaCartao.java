@@ -79,6 +79,11 @@ public class FaturaCartao {
         dataPagamento = LocalDateTime.now();
     }
 
+    public void reabrirAposCancelamento() {
+        status = StatusFaturaCartao.FECHADA;
+        dataPagamento = null;
+    }
+
     public Long getId() { return id; }
     public Long getVersion() { return version; }
     public CartaoCredito getCartao() { return cartao; }

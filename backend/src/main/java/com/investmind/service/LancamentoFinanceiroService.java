@@ -15,6 +15,7 @@ import com.investmind.enums.TipoLancamento;
 import com.investmind.enums.TipoMovimentacao;
 import com.investmind.exception.CategoriaIncompativelException;
 import com.investmind.exception.LancamentoNaoEncontradoException;
+import com.investmind.exception.LancamentoGerenciadoNaoPodeSerExcluidoException;
 import com.investmind.exception.TipoLancamentoManualInvalidoException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.LancamentoFinanceiroRepository;
@@ -113,6 +114,10 @@ public class LancamentoFinanceiroService {
                 .findByIdAndUsuarioId(id, usuario.getId())
                 .filter(item -> item.getStatus() != StatusLancamento.CANCELADO)
                 .orElseThrow(() -> new LancamentoNaoEncontradoException(id));
+
+        if (lancamento.getOrigem() != OrigemLancamento.MANUAL) {
+            throw new LancamentoGerenciadoNaoPodeSerExcluidoException();
+        }
 
         lancamento.cancelar();
         lancamentoRepository.save(lancamento);

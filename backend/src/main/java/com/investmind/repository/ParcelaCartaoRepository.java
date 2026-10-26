@@ -2,7 +2,9 @@ package com.investmind.repository;
 
 import com.investmind.entity.ParcelaCartao;
 import com.investmind.enums.StatusParcelaCartao;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +22,19 @@ public interface ParcelaCartaoRepository
     List<ParcelaCartao> findByFaturaIdAndStatusNotOrderByNumeroParcela(
             Long faturaId,
             StatusParcelaCartao status
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT p
+            FROM ParcelaCartao p
+            WHERE p.fatura.id = :faturaId
+              AND p.status <> :statusCancelado
+            ORDER BY p.id
+            """)
+    List<ParcelaCartao> buscarAtivasDaFaturaParaAtualizacao(
+            @Param("faturaId") Long faturaId,
+            @Param("statusCancelado") StatusParcelaCartao statusCancelado
     );
 
     boolean existsByCompraIdAndStatus(
