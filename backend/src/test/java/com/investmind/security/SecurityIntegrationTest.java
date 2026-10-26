@@ -38,11 +38,13 @@ class SecurityIntegrationTest {
 
     private Usuario usuario;
     private Usuario outroUsuario;
+    private Usuario administrador;
 
     @BeforeEach
     void setUp() {
         usuario = salvarUsuario("sara@email.com", Role.USER);
         outroUsuario = salvarUsuario("outro@email.com", Role.USER);
+        administrador = salvarUsuario("admin@email.com", Role.ADMIN);
     }
 
     @Test
@@ -131,11 +133,125 @@ class SecurityIntegrationTest {
                                         HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD,
                                         "GET"
                                 )
+                                .header(
+                                        HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS,
+                                        "X-Request-ID"
+                                )
                 )
                 .andExpect(status().isOk())
                 .andExpect(header().string(
                         HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN,
                         "http://localhost:5173"
+                ))
+                .andExpect(header().string(
+                        HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                        org.hamcrest.Matchers.containsString(
+                                "X-Request-ID"
+                        )
+                ));
+    }
+
+    @Test
+    void devePublicarDocumentacaoOpenApiESwagger() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(
+                        MediaType.APPLICATION_JSON
+                ))
+                .andExpect(jsonPath("$.info.title").value("InvestMind API"))
+                .andExpect(jsonPath(
+                        "$.components.securitySchemes.bearerAuth.type"
+                ).value("http"));
+
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void deveManterHealthEInfoPublicos() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.app.name").value(
+                        "investmind-backend"
+                ));
+    }
+
+    @Test
+    void deveProtegerMetricasParaAdministradores() throws Exception {
+        mockMvc.perform(get("/actuator/metrics"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(
+                        get("/actuator/metrics")
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + jwtService.gerarToken(usuario)
+                                )
+                )
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(
+                        get("/actuator/metrics")
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer "
+                                                + jwtService.gerarToken(
+                                                administrador
+                                        )
+                                )
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.names").isArray());
+    }
+
+    @Test
+    void devePropagarIdentificadorDeRequisicaoValido() throws Exception {
+        mockMvc.perform(
+                        get("/actuator/health")
+                                .header("X-Request-ID", "frontend-123")
+                )
+                .andExpect(status().isOk())
+                .andExpect(header().string(
+                        "X-Request-ID",
+                        "frontend-123"
+                ));
+    }
+
+    @Test
+    void deveGerarIdentificadorQuandoRecebidoForInvalido() throws Exception {
+        mockMvc.perform(
+                        get("/actuator/health")
+                                .header("X-Request-ID", "valor inválido")
+                )
+                .andExpect(status().isOk())
+                .andExpect(header().exists("X-Request-ID"))
+                .andExpect(header().string(
+                        "X-Request-ID",
+                        org.hamcrest.Matchers.not("valor inválido")
+                ));
+    }
+
+    @Test
+    void deveResponder404ParaRotaPublicaInexistente() throws Exception {
+        mockMvc.perform(get("/api/auth/recurso-inexistente"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.erro").value(
+                        "Recurso não encontrado"
+                ));
+    }
+
+    @Test
+    void deveResponder405ParaMetodoNaoSuportado() throws Exception {
+        mockMvc.perform(get("/api/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.erro").value(
+                        "Método não permitido"
                 ));
     }
 

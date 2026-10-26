@@ -69,6 +69,7 @@ public interface OrcamentoMensalRepository
             WHERE o.ano = :ano
               AND o.mes = :mes
               AND o.ativo = true
+              AND o.usuario.ativo = true
             ORDER BY o.id
             """)
     List<OrcamentoMensal> buscarAtivosParaAtualizacao(

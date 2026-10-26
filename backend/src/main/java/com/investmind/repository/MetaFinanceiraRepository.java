@@ -2,6 +2,7 @@ package com.investmind.repository;
 
 import com.investmind.entity.MetaFinanceira;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,7 +19,14 @@ public interface MetaFinanceiraRepository
             Long usuarioId
     );
 
-    List<MetaFinanceira> findByConcluidaFalse();
+    @Query("""
+            SELECT m
+            FROM MetaFinanceira m
+            JOIN FETCH m.usuario u
+            WHERE m.concluida = false
+              AND u.ativo = true
+            """)
+    List<MetaFinanceira> buscarPendentesDeUsuariosAtivos();
 
     long countByUsuarioIdAndConcluidaFalse(
             Long usuarioId

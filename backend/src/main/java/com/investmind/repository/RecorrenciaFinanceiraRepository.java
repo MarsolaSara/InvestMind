@@ -28,6 +28,7 @@ public interface RecorrenciaFinanceiraRepository
             SELECT r
             FROM RecorrenciaFinanceira r
             WHERE r.ativa = true
+              AND r.usuario.ativo = true
               AND r.proximaDataGeracao <= :data
             ORDER BY r.proximaDataGeracao, r.id
             """)

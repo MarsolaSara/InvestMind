@@ -83,6 +83,22 @@ public class SecurityConfig {
                         ).permitAll()
 
                         .requestMatchers(
+                                "/v3/api-docs/**",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/info"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                "/actuator/**"
+                        ).hasRole("ADMIN")
+
+                        .requestMatchers(
                                 "/error"
                         ).permitAll()
 
@@ -138,8 +154,14 @@ public class SecurityConfig {
                 )
         );
         configuration.setAllowedHeaders(
-                List.of("Authorization", "Content-Type", "Accept")
+                List.of(
+                        "Authorization",
+                        "Content-Type",
+                        "Accept",
+                        "X-Request-ID"
+                )
         );
+        configuration.setExposedHeaders(List.of("X-Request-ID"));
         configuration.setAllowCredentials(false);
         configuration.setMaxAge(3600L);
 
