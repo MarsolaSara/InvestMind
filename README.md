@@ -5,7 +5,7 @@
 
 Plataforma de organização financeira e investimentos. O backend V1 reúne identidade segura, ledger financeiro, cartões, orçamentos, investimentos e visão consolidada de patrimônio em uma API REST.
 
-> O backend Java V1 está congelado na tag `backend-v1.0.0`. O frontend React já possui seu marco inicial e evolui separadamente.
+> O backend Java V1 está congelado na tag `backend-v1.0.0`. O frontend React já possui o fluxo público de autenticação e evolui separadamente.
 
 ## Funcionalidades
 
@@ -16,7 +16,8 @@ Plataforma de organização financeira e investimentos. O backend V1 reúne iden
 - orçamentos mensais, metas, notificações e dashboard;
 - investimentos integrados ao saldo da conta e patrimônio global;
 - OpenAPI/Swagger, Actuator, Prometheus e logs JSON correlacionados;
-- migrations Flyway, testes H2/Oracle, Docker Compose e CI.
+- migrations Flyway, testes H2/Oracle, Docker Compose e CI;
+- frontend responsivo com cadastro, confirmação, login, 2FA e recuperação de senha.
 
 O escopo funcional completo e os itens que não pertencem à V1 estão em [`docs/ESCOPO_V1.md`](docs/ESCOPO_V1.md).
 
@@ -164,6 +165,7 @@ npm run check
 
 - Todas as rotas de negócio exigem `Authorization: Bearer <token>`.
 - Cadastro, autenticação, confirmação e recuperação são públicos.
+- O frontend mantém o JWT somente na sessão da aba e respeita a expiração declarada; a API continua responsável por validar assinatura e revogação.
 - `health` e `info` são públicos; demais endpoints Actuator exigem `ADMIN`.
 - Cada resposta recebe `X-Request-ID`; um identificador válido enviado pelo cliente é preservado.
 - Logs de console são JSON no formato Logstash e não devem conter credenciais.

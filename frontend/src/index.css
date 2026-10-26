@@ -41,7 +41,8 @@ a {
 }
 
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible {
   outline: 3px solid rgba(28, 168, 138, 0.32);
   outline-offset: 3px;
 }

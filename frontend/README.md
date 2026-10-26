@@ -1,6 +1,6 @@
 # InvestMind Frontend
 
-Base web do InvestMind construída com React, TypeScript e Vite. Este primeiro marco estabelece o ambiente, a identidade visual inicial e a integração de saúde com o backend V1 congelado.
+Aplicação web do InvestMind construída com React, TypeScript e Vite. O marco atual conecta o fluxo público de identidade ao backend V1 congelado, desde o cadastro até a sessão protegida por 2FA.
 
 ## Requisitos
 
@@ -46,16 +46,24 @@ Somente variáveis destinadas ao navegador podem usar o prefixo `VITE_`. Nunca a
 | --- | --- |
 | `npm run dev` | servidor local com hot reload |
 | `npm run lint` | análise estática |
+| `npm run test` | testes de componentes e integração em jsdom |
 | `npm run build` | type-check e build de produção |
 | `npm run preview` | visualização local do build |
-| `npm run check` | lint e build usados pela CI |
+| `npm run check` | lint, testes e build usados pela CI |
 
 ## Estado deste marco
 
-- scaffold React/TypeScript sem conteúdo demonstrativo do Vite;
-- layout responsivo e acessível da identidade inicial;
-- verificação manual da readiness probe do backend;
+- roteamento público e rota `/app` protegida por sessão;
+- cadastro e confirmação de e-mail com reenvio de código;
+- login em duas etapas, reenvio do 2FA e encerramento da sessão;
+- solicitação e redefinição de senha;
+- cliente HTTP tipado com `X-Request-ID`, `ErroResponse` e Bearer JWT;
+- JWT mantido em `sessionStorage` até logout, fechamento da aba ou expiração;
+- layout responsivo e acessível, incluindo a readiness probe do backend;
+- testes dos fluxos com Vitest e Testing Library;
 - dependências fixadas e lockfile versionado;
 - CI dedicada com Node 24.
 
-Autenticação, roteamento e módulos financeiros serão implementados nos próximos marcos do frontend.
+Em desenvolvimento local, os códigos de e-mail ficam disponíveis no Mailpit em <http://localhost:8025>. A assinatura e a versão do JWT são sempre validadas pelo backend; a leitura local das claims serve apenas para controlar a experiência da interface.
+
+Os módulos financeiros serão implementados nos próximos marcos do frontend.
