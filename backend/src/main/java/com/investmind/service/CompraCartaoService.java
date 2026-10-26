@@ -1,0 +1,229 @@
+package com.investmind.service;
+
+import com.investmind.dto.CompraCartaoCadastroDTO;
+import com.investmind.dto.CompraCartaoResponseDTO;
+import com.investmind.entity.*;
+import com.investmind.enums.StatusCompraCartao;
+import com.investmind.enums.StatusParcelaCartao;
+import com.investmind.enums.TipoLancamento;
+import com.investmind.exception.*;
+import com.investmind.repository.CompraCartaoRepository;
+import com.investmind.repository.ParcelaCartaoRepository;
+import com.investmind.repository.UsuarioRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+public class CompraCartaoService {
+
+    private final CompraCartaoRepository compraRepository;
+    private final ParcelaCartaoRepository parcelaRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final CartaoCreditoService cartaoService;
+    private final FaturaCartaoService faturaService;
+
+    public CompraCartaoService(
+            CompraCartaoRepository compraRepository,
+            ParcelaCartaoRepository parcelaRepository,
+            UsuarioRepository usuarioRepository,
+            CartaoCreditoService cartaoService,
+            FaturaCartaoService faturaService
+    ) {
+        this.compraRepository = compraRepository;
+        this.parcelaRepository = parcelaRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.cartaoService = cartaoService;
+        this.faturaService = faturaService;
+    }
+
+    @Transactional
+    public CompraCartaoResponseDTO cadastrar(
+            String email,
+            CompraCartaoCadastroDTO dto
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        validarCategoria(dto);
+        validarValorParcelas(dto);
+
+        CartaoCredito cartao = cartaoService.buscarAtivoParaAtualizacao(
+                usuario.getId(), dto.getCartaoId()
+        );
+
+        BigDecimal utilizado = cartaoService.calcularLimiteUtilizado(cartao.getId());
+        if (utilizado.add(dto.getValorTotal())
+                .compareTo(cartao.getLimiteTotal()) > 0) {
+            throw new LimiteCartaoExcedidoException();
+        }
+
+        CompraCartao compra = new CompraCartao();
+        compra.setCartao(cartao);
+        compra.setDescricao(dto.getDescricao().trim());
+        compra.setCategoria(dto.getCategoria());
+        compra.setValorTotal(dto.getValorTotal());
+        compra.setDataCompra(dto.getDataCompra());
+        compra.setQuantidadeParcelas(dto.getQuantidadeParcelas());
+        CompraCartao salva = compraRepository.save(compra);
+
+        List<ParcelaCartao> parcelas = criarParcelas(salva);
+        parcelas = parcelaRepository.saveAll(parcelas);
+        return converter(salva, parcelas);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompraCartaoResponseDTO> listar(
+            String email,
+            Long cartaoId
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        CartaoCredito cartao = cartaoService.buscarAtivo(
+                usuario.getId(), cartaoId
+        );
+        return compraRepository
+                .findByCartaoIdAndStatusNotOrderByDataCompraDesc(
+                        cartao.getId(), StatusCompraCartao.CANCELADA
+                )
+                .stream()
+                .map(compra -> converter(
+                        compra,
+                        parcelaRepository.findByCompraIdOrderByNumeroParcela(
+                                compra.getId()
+                        )
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public void cancelar(String email, Long id) {
+        Usuario usuario = buscarUsuario(email);
+        CompraCartao compra = compraRepository
+                .findByIdAndCartaoUsuarioId(id, usuario.getId())
+                .filter(item -> item.getStatus() == StatusCompraCartao.ATIVA)
+                .orElseThrow(() -> new CompraCartaoNaoEncontradaException(id));
+
+        if (parcelaRepository.existsByCompraIdAndStatus(
+                id, StatusParcelaCartao.PAGA
+        )) {
+            throw new CompraComParcelaPagaException(id);
+        }
+
+        List<ParcelaCartao> parcelas = parcelaRepository
+                .findByCompraIdOrderByNumeroParcela(id);
+        parcelas.forEach(ParcelaCartao::cancelar);
+        parcelaRepository.saveAll(parcelas);
+        compra.cancelar();
+        compraRepository.save(compra);
+    }
+
+    private List<ParcelaCartao> criarParcelas(CompraCartao compra) {
+        int quantidade = compra.getQuantidadeParcelas();
+        BigDecimal base = compra.getValorTotal().divide(
+                BigDecimal.valueOf(quantidade), 2, RoundingMode.DOWN
+        );
+        int centavosRestantes = compra.getValorTotal()
+                .subtract(base.multiply(BigDecimal.valueOf(quantidade)))
+                .movePointRight(2)
+                .intValueExact();
+
+        CicloFatura primeiro = calcularPrimeiroCiclo(
+                compra.getCartao(), compra.getDataCompra()
+        );
+        List<ParcelaCartao> parcelas = new ArrayList<>();
+
+        for (int numero = 1; numero <= quantidade; numero++) {
+            LocalDate fechamento = primeiro.dataFechamento().plusMonths(numero - 1L);
+            LocalDate vencimento = primeiro.dataVencimento().plusMonths(numero - 1L);
+            FaturaCartao fatura = faturaService.obterOuCriar(
+                    compra.getCartao(), fechamento, vencimento
+            );
+
+            ParcelaCartao parcela = new ParcelaCartao();
+            parcela.setCompra(compra);
+            parcela.setCartao(compra.getCartao());
+            parcela.setFatura(fatura);
+            parcela.setNumeroParcela(numero);
+            parcela.setTotalParcelas(quantidade);
+            parcela.setValor(
+                    numero <= centavosRestantes
+                            ? base.add(new BigDecimal("0.01"))
+                            : base
+            );
+            parcela.setDataVencimento(vencimento);
+            parcelas.add(parcela);
+        }
+        return parcelas;
+    }
+
+    CicloFatura calcularPrimeiroCiclo(
+            CartaoCredito cartao,
+            LocalDate dataCompra
+    ) {
+        YearMonth mesFechamento = YearMonth.from(dataCompra);
+        LocalDate fechamento = mesFechamento.atDay(cartao.getDiaFechamento());
+        if (dataCompra.isAfter(fechamento)) {
+            mesFechamento = mesFechamento.plusMonths(1);
+            fechamento = mesFechamento.atDay(cartao.getDiaFechamento());
+        }
+
+        YearMonth mesVencimento = cartao.getDiaVencimento()
+                > cartao.getDiaFechamento()
+                ? mesFechamento
+                : mesFechamento.plusMonths(1);
+
+        return new CicloFatura(
+                fechamento,
+                mesVencimento.atDay(cartao.getDiaVencimento())
+        );
+    }
+
+    private void validarCategoria(CompraCartaoCadastroDTO dto) {
+        if (!dto.getCategoria().compativelCom(TipoLancamento.DESPESA)) {
+            throw new CategoriaIncompativelException();
+        }
+    }
+
+    private void validarValorParcelas(CompraCartaoCadastroDTO dto) {
+        BigDecimal minimo = BigDecimal.valueOf(dto.getQuantidadeParcelas())
+                .movePointLeft(2);
+        if (dto.getValorTotal().compareTo(minimo) < 0) {
+            throw new ValorParcelasInvalidoException();
+        }
+    }
+
+    private CompraCartaoResponseDTO converter(
+            CompraCartao compra,
+            List<ParcelaCartao> parcelas
+    ) {
+        return new CompraCartaoResponseDTO(
+                compra.getId(),
+                compra.getCartao().getId(),
+                compra.getCartao().getNome(),
+                compra.getDescricao(),
+                compra.getCategoria(),
+                compra.getValorTotal(),
+                compra.getDataCompra(),
+                compra.getQuantidadeParcelas(),
+                compra.getStatus(),
+                parcelas.stream()
+                        .map(faturaService::converterParcela)
+                        .toList()
+        );
+    }
+
+    private Usuario buscarUsuario(String email) {
+        return usuarioRepository.findByEmail(email)
+                .orElseThrow(() -> new UsuarioNaoEncontradoException(email));
+    }
+
+    record CicloFatura(
+            LocalDate dataFechamento,
+            LocalDate dataVencimento
+    ) {
+    }
+}

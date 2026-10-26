@@ -383,4 +383,53 @@ public class GlobalExceptionHandler {
                 .status(HttpStatus.NOT_FOUND)
                 .body(erro);
     }
+
+    @ExceptionHandler({
+            CartaoNaoEncontradoException.class,
+            CompraCartaoNaoEncontradaException.class,
+            FaturaCartaoNaoEncontradaException.class
+    })
+    public ResponseEntity<ErroResponse> recursoCartaoNaoEncontrado(
+            RuntimeException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.NOT_FOUND.value(),
+                "Recurso de cartão não encontrado",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(erro);
+    }
+
+    @ExceptionHandler(CartaoJaExisteException.class)
+    public ResponseEntity<ErroResponse> cartaoJaExiste(
+            CartaoJaExisteException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Cartão já existente",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler({
+            LimiteCartaoInvalidoException.class,
+            LimiteCartaoExcedidoException.class,
+            ValorParcelasInvalidoException.class,
+            FaturaJaPagaException.class,
+            CompraComParcelaPagaException.class
+    })
+    public ResponseEntity<ErroResponse> operacaoCartaoInvalida(
+            RuntimeException exception
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Operação de cartão inválida",
+                exception.getMessage()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
 }
