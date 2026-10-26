@@ -5,12 +5,16 @@ import com.investmind.dto.DistribuicaoAtivoDTO;
 import com.investmind.entity.Investimento;
 import com.investmind.entity.Movimentacao;
 import com.investmind.entity.Usuario;
+import com.investmind.enums.StatusFaturaCartao;
+import com.investmind.enums.StatusParcelaCartao;
 import com.investmind.enums.TipoAtivo;
 import com.investmind.exception.TickerNaoEncontradoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
+import com.investmind.repository.ContaFinanceiraRepository;
 import com.investmind.repository.InvestimentoRepository;
 import com.investmind.repository.MovimentacaoRepository;
+import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
 
@@ -26,17 +30,26 @@ public class CarteiraService {
     private final UsuarioRepository usuarioRepository;
     private final InvestimentoRepository investimentoRepository;
     private final MovimentacaoRepository movimentacaoRepository;
+    private final ContaFinanceiraRepository contaRepository;
+    private final ParcelaCartaoRepository parcelaRepository;
+    private final ContaFinanceiraService contaService;
     private final BrapiClient brapiClient;
 
     public CarteiraService(
             UsuarioRepository usuarioRepository,
             InvestimentoRepository investimentoRepository,
             MovimentacaoRepository movimentacaoRepository,
+            ContaFinanceiraRepository contaRepository,
+            ParcelaCartaoRepository parcelaRepository,
+            ContaFinanceiraService contaService,
             BrapiClient brapiClient
     ) {
         this.usuarioRepository = usuarioRepository;
         this.investimentoRepository = investimentoRepository;
         this.movimentacaoRepository = movimentacaoRepository;
+        this.contaRepository = contaRepository;
+        this.parcelaRepository = parcelaRepository;
+        this.contaService = contaService;
         this.brapiClient = brapiClient;
     }
 
@@ -53,7 +66,7 @@ public class CarteiraService {
                                 usuario.getId()
                         );
 
-        BigDecimal patrimonioTotal =
+        BigDecimal valorAtualInvestimentos =
                 BigDecimal.ZERO;
 
         BigDecimal valorInvestidoTotal =
@@ -173,17 +186,23 @@ public class CarteiraService {
                             valorInvestido
                     );
 
-            patrimonioTotal =
-                    patrimonioTotal.add(
+            valorAtualInvestimentos =
+                    valorAtualInvestimentos.add(
                             valorAtual
                     );
         }
+
+        BigDecimal saldoContas = calcularSaldoContas(usuario.getId());
+        BigDecimal faturasEmAberto = calcularFaturasEmAberto(usuario.getId());
+        BigDecimal patrimonioTotal = saldoContas
+                .add(valorAtualInvestimentos)
+                .subtract(faturasEmAberto);
 
         /*
          * Lucro que ainda está dentro da carteira.
          */
         BigDecimal lucroNaoRealizado =
-                patrimonioTotal.subtract(
+                valorAtualInvestimentos.subtract(
                         valorInvestidoTotal
                 );
 
@@ -238,6 +257,21 @@ public class CarteiraService {
 
         return new CarteiraResumoDTO(
                 patrimonioTotal.setScale(
+                        2,
+                        RoundingMode.HALF_UP
+                ),
+
+                saldoContas.setScale(
+                        2,
+                        RoundingMode.HALF_UP
+                ),
+
+                valorAtualInvestimentos.setScale(
+                        2,
+                        RoundingMode.HALF_UP
+                ),
+
+                faturasEmAberto.setScale(
                         2,
                         RoundingMode.HALF_UP
                 ),
@@ -469,6 +503,28 @@ public class CarteiraService {
                         BigDecimal.ZERO,
                         BigDecimal::add
                 );
+    }
+
+    private BigDecimal calcularSaldoContas(Long usuarioId) {
+        return contaRepository
+                .findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(
+                        usuarioId
+                )
+                .stream()
+                .map(contaService::calcularSaldoAtual)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal calcularFaturasEmAberto(Long usuarioId) {
+        BigDecimal valor = parcelaRepository.somarDividaPatrimonialDoUsuario(
+                usuarioId,
+                StatusParcelaCartao.PENDENTE,
+                List.of(
+                        StatusFaturaCartao.ABERTA,
+                        StatusFaturaCartao.FECHADA
+                )
+        );
+        return valor == null ? BigDecimal.ZERO : valor;
     }
 
     /*

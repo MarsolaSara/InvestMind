@@ -2,6 +2,7 @@ package com.investmind.repository;
 
 import com.investmind.entity.ParcelaCartao;
 import com.investmind.enums.CategoriaFinanceira;
+import com.investmind.enums.StatusFaturaCartao;
 import com.investmind.enums.StatusParcelaCartao;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -80,5 +81,19 @@ public interface ParcelaCartaoRepository
             @Param("statusCancelado") StatusParcelaCartao statusCancelado,
             @Param("inicio") LocalDate inicio,
             @Param("fim") LocalDate fim
+    );
+
+    @Query("""
+            SELECT COALESCE(SUM(p.valor), 0)
+            FROM ParcelaCartao p
+            WHERE p.cartao.usuario.id = :usuarioId
+              AND p.cartao.incluirPatrimonio = true
+              AND p.status = :statusParcela
+              AND p.fatura.status IN :statusFaturas
+            """)
+    BigDecimal somarDividaPatrimonialDoUsuario(
+            @Param("usuarioId") Long usuarioId,
+            @Param("statusParcela") StatusParcelaCartao statusParcela,
+            @Param("statusFaturas") Collection<StatusFaturaCartao> statusFaturas
     );
 }

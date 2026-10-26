@@ -5,6 +5,9 @@ import java.math.BigDecimal;
 public class CarteiraResumoDTO {
 
     private BigDecimal patrimonioTotal;
+    private BigDecimal saldoContas;
+    private BigDecimal valorAtualInvestimentos;
+    private BigDecimal faturasEmAberto;
     private BigDecimal valorInvestido;
     private BigDecimal lucroPrejuizo;
     private BigDecimal rentabilidadePercentual;
@@ -14,6 +17,9 @@ public class CarteiraResumoDTO {
 
     public CarteiraResumoDTO(
             BigDecimal patrimonioTotal,
+            BigDecimal saldoContas,
+            BigDecimal valorAtualInvestimentos,
+            BigDecimal faturasEmAberto,
             BigDecimal valorInvestido,
             BigDecimal lucroPrejuizo,
             BigDecimal rentabilidadePercentual,
@@ -22,6 +28,9 @@ public class CarteiraResumoDTO {
             BigDecimal lucroNaoRealizado
     ) {
         this.patrimonioTotal = patrimonioTotal;
+        this.saldoContas = saldoContas;
+        this.valorAtualInvestimentos = valorAtualInvestimentos;
+        this.faturasEmAberto = faturasEmAberto;
         this.valorInvestido = valorInvestido;
         this.lucroPrejuizo = lucroPrejuizo;
         this.rentabilidadePercentual = rentabilidadePercentual;
@@ -32,6 +41,18 @@ public class CarteiraResumoDTO {
 
     public BigDecimal getPatrimonioTotal() {
         return patrimonioTotal;
+    }
+
+    public BigDecimal getSaldoContas() {
+        return saldoContas;
+    }
+
+    public BigDecimal getValorAtualInvestimentos() {
+        return valorAtualInvestimentos;
+    }
+
+    public BigDecimal getFaturasEmAberto() {
+        return faturasEmAberto;
     }
 
     public BigDecimal getValorInvestido() {

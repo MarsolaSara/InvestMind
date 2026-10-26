@@ -13,6 +13,11 @@ public interface ContaFinanceiraRepository
             Long usuarioId
     );
 
+    List<ContaFinanceira>
+    findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(
+            Long usuarioId
+    );
+
     Optional<ContaFinanceira> findByIdAndUsuarioId(
             Long id,
             Long usuarioId
