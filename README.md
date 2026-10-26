@@ -1,10 +1,11 @@
 # InvestMind
 
 [![Backend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml)
+[![Frontend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml)
 
 Plataforma de organização financeira e investimentos. O backend V1 reúne identidade segura, ledger financeiro, cartões, orçamentos, investimentos e visão consolidada de patrimônio em uma API REST.
 
-> O backend Java V1 está estabilizado e seu escopo está congelado. A próxima etapa do monorepo é o frontend React.
+> O backend Java V1 está congelado na tag `backend-v1.0.0`. O frontend React já possui seu marco inicial e evolui separadamente.
 
 ## Funcionalidades
 
@@ -25,7 +26,8 @@ O escopo funcional completo e os itens que não pertencem à V1 estão em [`docs
 - Oracle Free 23 e Flyway;
 - JUnit, Mockito e H2 para a suíte rápida;
 - Mailpit para e-mails locais;
-- Docker, Docker Compose e GitHub Actions.
+- Docker, Docker Compose e GitHub Actions;
+- React 19, TypeScript, Vite e Node.js 24 LTS no frontend.
 
 ## Início rápido com Docker
 
@@ -115,6 +117,19 @@ Get-Content ..\.env | ForEach-Object {
 
 O schema usado é `INVESTMIND_V2`. O Flyway aplica as migrations e o Hibernate apenas valida o mapeamento (`ddl-auto=validate`).
 
+## Desenvolvimento local do frontend
+
+Com Node.js 24 LTS:
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm ci
+npm run dev
+```
+
+No Windows, use `Copy-Item .env.example .env.local`. A interface fica em <http://localhost:5173> e usa `VITE_API_URL` para localizar o backend. Consulte [`frontend/README.md`](frontend/README.md) para os scripts e o estado do marco atual.
+
 ## Testes
 
 Suíte rápida, com H2 em modo de compatibilidade Oracle:
@@ -138,6 +153,13 @@ Empacotamento reproduzível:
 ./mvnw clean verify
 ```
 
+Validação do frontend:
+
+```bash
+cd frontend
+npm run check
+```
+
 ## Segurança e operação
 
 - Todas as rotas de negócio exigem `Authorization: Bearer <token>`.
@@ -153,10 +175,10 @@ Consulte o fluxo de autenticação e o catálogo de recursos em [`docs/API.md`](
 
 ```text
 InvestMind/
-├── .github/workflows/     CI do backend
+├── .github/workflows/     CI do backend e do frontend
 ├── backend/               API Spring Boot e Dockerfile
 ├── docs/                  escopo e documentação técnica
-├── frontend/              próxima etapa do projeto
+├── frontend/              aplicação React e TypeScript
 ├── compose.yaml           backend, Oracle e Mailpit
 └── .env.example           contrato de configuração local
 ```

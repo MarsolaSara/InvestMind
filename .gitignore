@@ -9,7 +9,7 @@
 **/target/
 *.log
 
-# Frontend (futuro)
+# Frontend
 **/node_modules/
 **/dist/
 **/.vite/
