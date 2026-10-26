@@ -2,7 +2,9 @@ package com.investmind.controller;
 
 import com.investmind.dto.*;
 import com.investmind.service.AuthService;
+import com.investmind.service.RecuperacaoSenhaService;
 import com.investmind.service.VerificacaoEmailService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,33 +15,46 @@ public class AuthController {
 
     private final AuthService authService;
     private final VerificacaoEmailService verificacaoEmailService;
+    private final RecuperacaoSenhaService recuperacaoSenhaService;
 
     public AuthController(
             AuthService authService,
-            VerificacaoEmailService verificacaoEmailService
+            VerificacaoEmailService verificacaoEmailService,
+            RecuperacaoSenhaService recuperacaoSenhaService
     ) {
         this.authService = authService;
         this.verificacaoEmailService =
                 verificacaoEmailService;
+        this.recuperacaoSenhaService = recuperacaoSenhaService;
     }
 
     @PostMapping("/login")
     public ResponseEntity<LoginInicioResponseDTO> login(
-            @Valid @RequestBody LoginRequestDTO dto
+            @Valid @RequestBody LoginRequestDTO dto,
+            HttpServletRequest request
     ) {
 
         return ResponseEntity.ok(
-                authService.login(dto)
+                authService.login(
+                        dto,
+                        request.getRemoteAddr(),
+                        request.getHeader("User-Agent")
+                )
         );
     }
 
     @PostMapping("/2fa/verificar")
     public ResponseEntity<LoginResponseDTO> verificar2FA(
-            @Valid @RequestBody Verificar2FADTO dto
+            @Valid @RequestBody Verificar2FADTO dto,
+            HttpServletRequest request
     ) {
 
         return ResponseEntity.ok(
-                authService.verificar2FA(dto)
+                authService.verificar2FA(
+                        dto,
+                        request.getRemoteAddr(),
+                        request.getHeader("User-Agent")
+                )
         );
     }
 
@@ -84,5 +99,21 @@ public class AuthController {
         return ResponseEntity
                 .noContent()
                 .build();
+    }
+
+    @PostMapping("/senha/recuperacao/solicitar")
+    public ResponseEntity<Void> solicitarRecuperacaoSenha(
+            @Valid @RequestBody SolicitarRecuperacaoSenhaDTO dto
+    ) {
+        recuperacaoSenhaService.solicitar(dto.getEmail());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/senha/recuperacao/redefinir")
+    public ResponseEntity<Void> redefinirSenha(
+            @Valid @RequestBody RedefinirSenhaDTO dto
+    ) {
+        recuperacaoSenhaService.redefinir(dto);
+        return ResponseEntity.noContent().build();
     }
 }

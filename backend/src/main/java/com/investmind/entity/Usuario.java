@@ -46,9 +46,40 @@ public class Usuario {
     @Column(name = "bloqueado_ate")
     private LocalDateTime bloqueadoAte;
 
+    @Column(name = "data_atualizacao", nullable = false)
+    private LocalDateTime dataAtualizacao;
+
+    @Column(name = "data_exclusao")
+    private LocalDateTime dataExclusao;
+
+    @Column(name = "versao_token", nullable = false)
+    private Integer versaoToken = 0;
+
     @PrePersist
     public void prePersist() {
-        dataCadastro = LocalDateTime.now();
+        LocalDateTime agora = LocalDateTime.now();
+        dataCadastro = agora;
+        dataAtualizacao = agora;
+        if (versaoToken == null) {
+            versaoToken = 0;
+        }
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        dataAtualizacao = LocalDateTime.now();
+    }
+
+    public void atualizarCredenciais() {
+        versaoToken = versaoToken == null ? 1 : versaoToken + 1;
+    }
+
+    public void desativar() {
+        ativo = false;
+        dataExclusao = LocalDateTime.now();
+        bloqueadoAte = null;
+        tentativasLogin = 0;
+        atualizarCredenciais();
     }
 
     public Long getId() {
@@ -133,6 +164,18 @@ public class Usuario {
 
     public void setBloqueadoAte(LocalDateTime bloqueadoAte) {
         this.bloqueadoAte = bloqueadoAte;
+    }
+
+    public LocalDateTime getDataAtualizacao() {
+        return dataAtualizacao;
+    }
+
+    public LocalDateTime getDataExclusao() {
+        return dataExclusao;
+    }
+
+    public Integer getVersaoToken() {
+        return versaoToken;
     }
 
 }

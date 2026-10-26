@@ -14,7 +14,11 @@ public class UsuarioCadastroDTO {
     private String email;
 
     @NotBlank(message = "A senha é obrigatória")
-    @Size(min = 6, message = "A senha deve ter no mínimo 6 caracteres")
+    @Size(
+            min = 8,
+            max = 64,
+            message = "A senha deve possuir entre 8 e 64 caracteres"
+    )
     private String senha;
 
     public String getNome() {

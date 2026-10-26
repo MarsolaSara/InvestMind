@@ -82,4 +82,28 @@ public class EmailService {
 
         mailSender.send(mensagem);
     }
+
+    public void enviarCodigoRecuperacaoSenha(
+            String destinatario,
+            String codigo
+    ) {
+        SimpleMailMessage mensagem = new SimpleMailMessage();
+        mensagem.setFrom(remetente);
+        mensagem.setTo(destinatario);
+        mensagem.setSubject("InvestMind - Recuperação de senha");
+        mensagem.setText(
+                """
+                Recebemos uma solicitação para redefinir sua senha.
+
+                Seu código de recuperação é:
+
+                %s
+
+                Esse código expira em 10 minutos.
+
+                Se você não solicitou a recuperação, ignore este e-mail.
+                """.formatted(codigo)
+        );
+        mailSender.send(mensagem);
+    }
 }

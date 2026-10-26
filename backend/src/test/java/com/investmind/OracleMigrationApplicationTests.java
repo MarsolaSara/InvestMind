@@ -98,7 +98,28 @@ class OracleMigrationApplicationTests {
                 Long.class
         );
 
-        assertEquals(9L, migrationsAplicadas);
+        Long colunasSegurancaUsuario = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_tab_columns WHERE "
+                        + "table_name = 'USUARIOS' AND column_name IN ("
+                        + "'DATA_ATUALIZACAO', 'DATA_EXCLUSAO', "
+                        + "'VERSAO_TOKEN')",
+                Long.class
+        );
+
+        Long indiceEmailNormalizado = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_indexes WHERE "
+                        + "index_name = 'UK_USUARIOS_EMAIL_NORMALIZADO'",
+                Long.class
+        );
+
+        Long restricaoRecuperacaoSenha = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_constraints WHERE "
+                        + "constraint_name = 'CK_CODIGO_TIPO' AND "
+                        + "search_condition_vc LIKE '%RECUPERACAO_SENHA%'",
+                Long.class
+        );
+
+        assertEquals(10L, migrationsAplicadas);
         assertEquals(10L, perguntasAtivas);
         assertEquals(30L, alternativas);
         assertEquals(1L, tabelaContas);
@@ -108,6 +129,9 @@ class OracleMigrationApplicationTests {
         assertEquals(1L, tabelaPagamentosFatura);
         assertEquals(1L, tabelaOrcamentos);
         assertEquals(2L, colunasIntegracaoInvestimentos);
+        assertEquals(3L, colunasSegurancaUsuario);
+        assertEquals(1L, indiceEmailNormalizado);
+        assertEquals(1L, restricaoRecuperacaoSenha);
 
         assertTrue(
                 contaRepository

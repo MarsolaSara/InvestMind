@@ -3,6 +3,8 @@ package com.investmind.controller;
 import com.investmind.dto.UsuarioAtualizacaoDTO;
 import com.investmind.dto.UsuarioCadastroDTO;
 import com.investmind.dto.UsuarioResponseDTO;
+import com.investmind.dto.ExclusaoContaDTO;
+import com.investmind.dto.TrocaSenhaDTO;
 import com.investmind.service.UsuarioService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -74,10 +76,31 @@ public class UsuarioController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deletar(
-            @PathVariable Long id
+            @PathVariable Long id,
+            Authentication authentication
     ) {
 
-        usuarioService.deletar(id);
+        usuarioService.deletar(id, authentication.getName());
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/me/senha")
+    public ResponseEntity<Void> trocarSenha(
+            @Valid @RequestBody TrocaSenhaDTO dto,
+            Authentication authentication
+    ) {
+        usuarioService.trocarSenha(authentication.getName(), dto);
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/me")
+    public ResponseEntity<Void> excluirPropriaConta(
+            @Valid @RequestBody ExclusaoContaDTO dto,
+            Authentication authentication
+    ) {
+        usuarioService.excluirPropriaConta(authentication.getName(), dto);
 
         return ResponseEntity.noContent().build();
     }

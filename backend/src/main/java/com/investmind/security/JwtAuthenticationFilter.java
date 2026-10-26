@@ -59,11 +59,17 @@ public class JwtAuthenticationFilter
         String email =
                 jwtService.extrairEmail(token);
 
+        Integer versaoToken = jwtService.extrairVersaoToken(token);
+
         Usuario usuario =
-                usuarioRepository.findByEmail(email)
+                usuarioRepository.findByEmailIgnoreCase(email)
                         .orElse(null);
 
-        if (usuario != null) {
+        if (usuario != null
+                && Boolean.TRUE.equals(usuario.getAtivo())
+                && Boolean.TRUE.equals(usuario.getEmailVerificado())
+                && versaoToken != null
+                && versaoToken.equals(usuario.getVersaoToken())) {
 
             SimpleGrantedAuthority autoridade =
                     new SimpleGrantedAuthority(

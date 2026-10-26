@@ -2,6 +2,16 @@ package com.investmind.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.investmind.exception.QuestionarioIncompletoException;
@@ -493,5 +503,138 @@ public class GlobalExceptionHandler {
                 exception.getMessage()
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErroResponse> validacaoInvalida(
+            MethodArgumentNotValidException exception
+    ) {
+        String mensagem = exception.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .findFirst()
+                .map(FieldError::getDefaultMessage)
+                .orElse("Dados inválidos");
+        return erro(
+                HttpStatus.BAD_REQUEST,
+                "Dados inválidos",
+                mensagem
+        );
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErroResponse> corpoInvalido(
+            HttpMessageNotReadableException exception
+    ) {
+        return erro(
+                HttpStatus.BAD_REQUEST,
+                "Corpo da requisição inválido",
+                "Verifique o formato e os valores enviados"
+        );
+    }
+
+    @ExceptionHandler(BadCredentialsException.class)
+    public ResponseEntity<ErroResponse> credenciaisInvalidas(
+            BadCredentialsException exception
+    ) {
+        return erro(
+                HttpStatus.UNAUTHORIZED,
+                "Credenciais inválidas",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler({
+            DisabledException.class,
+            InsufficientAuthenticationException.class
+    })
+    public ResponseEntity<ErroResponse> autenticacaoNaoPermitida(
+            RuntimeException exception
+    ) {
+        return erro(
+                HttpStatus.FORBIDDEN,
+                "Autenticação não permitida",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(LockedException.class)
+    public ResponseEntity<ErroResponse> tentativasExcedidas(
+            LockedException exception
+    ) {
+        return erro(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Limite de tentativas excedido",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(SolicitacaoMuitoFrequenteException.class)
+    public ResponseEntity<ErroResponse> solicitacaoMuitoFrequente(
+            SolicitacaoMuitoFrequenteException exception
+    ) {
+        return erro(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Solicitação muito frequente",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(OperacaoIdentidadeInvalidaException.class)
+    public ResponseEntity<ErroResponse> operacaoIdentidadeInvalida(
+            OperacaoIdentidadeInvalidaException exception
+    ) {
+        return erro(
+                HttpStatus.BAD_REQUEST,
+                "Operação de identidade inválida",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErroResponse> acessoNegado(
+            AccessDeniedException exception
+    ) {
+        return erro(
+                HttpStatus.FORBIDDEN,
+                "Acesso negado",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErroResponse> conflitoDeIntegridade(
+            DataIntegrityViolationException exception
+    ) {
+        return erro(
+                HttpStatus.CONFLICT,
+                "Conflito de dados",
+                "A operação viola uma restrição de integridade"
+        );
+    }
+
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ErroResponse> conflitoDeConcorrencia(
+            ConcurrencyFailureException exception
+    ) {
+        return erro(
+                HttpStatus.CONFLICT,
+                "Conflito de concorrência",
+                "Os dados foram alterados por outra operação; tente novamente"
+        );
+    }
+
+    private ResponseEntity<ErroResponse> erro(
+            HttpStatus status,
+            String titulo,
+            String mensagem
+    ) {
+        ErroResponse erro = new ErroResponse(
+                LocalDateTime.now(),
+                status.value(),
+                titulo,
+                mensagem
+        );
+        return ResponseEntity.status(status).body(erro);
     }
 }

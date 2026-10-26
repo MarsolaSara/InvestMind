@@ -38,5 +38,43 @@ public class HistoricoLogin {
         data = LocalDateTime.now();
     }
 
-    // getters e setters
+    public Long getId() {
+        return id;
+    }
+
+    public Usuario getUsuario() {
+        return usuario;
+    }
+
+    public void setUsuario(Usuario usuario) {
+        this.usuario = usuario;
+    }
+
+    public String getIp() {
+        return ip;
+    }
+
+    public void setIp(String ip) {
+        this.ip = ip;
+    }
+
+    public String getUserAgent() {
+        return userAgent;
+    }
+
+    public void setUserAgent(String userAgent) {
+        this.userAgent = userAgent;
+    }
+
+    public ResultadoLogin getResultado() {
+        return resultado;
+    }
+
+    public void setResultado(ResultadoLogin resultado) {
+        this.resultado = resultado;
+    }
+
+    public LocalDateTime getData() {
+        return data;
+    }
 }

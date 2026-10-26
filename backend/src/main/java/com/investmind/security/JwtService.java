@@ -45,6 +45,7 @@ public class JwtService {
                 .subject(usuario.getEmail())
                 .claim("id", usuario.getId())
                 .claim("role", usuario.getRole().name())
+                .claim("tokenVersion", usuario.getVersaoToken())
                 .issuedAt(new Date())
                 .expiration(
                         new Date(
@@ -57,14 +58,15 @@ public class JwtService {
     }
 
     public String extrairEmail(String token) {
+        return extrairClaims(token).getSubject();
+    }
 
-        Claims claims = Jwts.parser()
-                .verifyWith(chave)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-
-        return claims.getSubject();
+    public Integer extrairVersaoToken(String token) {
+        Number versao = extrairClaims(token).get(
+                "tokenVersion",
+                Number.class
+        );
+        return versao == null ? null : versao.intValue();
     }
 
     public boolean tokenValido(String token) {
@@ -82,5 +84,13 @@ public class JwtService {
 
             return false;
         }
+    }
+
+    private Claims extrairClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(chave)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 }
