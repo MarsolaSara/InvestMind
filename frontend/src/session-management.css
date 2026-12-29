@@ -1,0 +1,28 @@
+.session-management {
+  border-top: 1px solid var(--app-line);
+  margin-top: 1.5rem;
+  padding-top: 1.2rem;
+}
+.session-management-heading { align-items: flex-start; display: flex; flex-wrap: wrap; gap: .8rem; justify-content: space-between; }
+.session-management h3 { font-size: .75rem; margin: 0; }
+.session-management p { color: var(--app-muted); font-size: .6rem; line-height: 1.5; }
+.session-management-error { color: var(--app-negative) !important; }
+.session-management ul { display: grid; gap: .5rem; list-style: none; margin: 1rem 0; padding: 0; }
+.session-management li {
+  align-items: center;
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-line);
+  border-radius: .6rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .7rem;
+  justify-content: space-between;
+  padding: .7rem;
+}
+.session-management li > div { display: grid; flex: 1 1 12rem; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
+.session-management li strong { font-size: .66rem; }
+.session-management li span { color: var(--app-muted); font-size: .55rem; }
+.session-management-pages { align-items: center; display: flex; gap: .7rem; justify-content: center; }
+.session-management-pages button { background: none; border: 0; color: var(--app-primary); cursor: pointer; font: inherit; font-size: .62rem; font-weight: 700; padding: .4rem; }
+.session-management-pages button:disabled { color: var(--app-muted); cursor: default; }
+.session-management-pages span { font-size: .6rem; }

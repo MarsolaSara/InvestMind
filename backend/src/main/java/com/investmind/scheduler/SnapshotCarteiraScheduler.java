@@ -5,6 +5,8 @@ import com.investmind.repository.UsuarioRepository;
 import com.investmind.service.SnapshotCarteiraService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,9 @@ public class SnapshotCarteiraScheduler {
 
     private final UsuarioRepository usuarioRepository;
     private final SnapshotCarteiraService snapshotService;
+
+    @Value("${app.scheduling.batch-size:50}")
+    private int tamanhoLote = 50;
 
     public SnapshotCarteiraScheduler(
             UsuarioRepository usuarioRepository,
@@ -36,35 +41,51 @@ public class SnapshotCarteiraScheduler {
             zone = "${app.time-zone:America/Sao_Paulo}"
     )
     public void gerarSnapshots() {
-        List<Usuario> usuarios;
-        try {
-            usuarios = usuarioRepository.findAll();
-        } catch (RuntimeException exception) {
-            LOGGER.atError()
-                    .addKeyValue("event", "snapshots_job_failed")
-                    .setCause(exception)
-                    .log("Falha ao carregar usuários para snapshots");
-            return;
-        }
-
         int gerados = 0;
         int falhas = 0;
+        long ultimoId = 0L;
+        int limite = Math.max(1, tamanhoLote);
 
-        for (Usuario usuario : usuarios) {
-            if (!Boolean.TRUE.equals(usuario.getAtivo())) {
-                continue;
+        while (true) {
+            List<Usuario> usuarios;
+            try {
+                usuarios = usuarioRepository.buscarAtivosAposId(
+                        ultimoId,
+                        PageRequest.of(0, limite)
+                );
+            } catch (RuntimeException exception) {
+                LOGGER.atError()
+                        .addKeyValue("event", "snapshots_job_failed")
+                        .setCause(exception)
+                        .log("Falha ao carregar usuários para snapshots");
+                return;
             }
 
-            try {
-                snapshotService.gerarSnapshot(usuario);
-                gerados++;
-            } catch (RuntimeException exception) {
-                falhas++;
-                LOGGER.atError()
-                        .addKeyValue("event", "snapshot_generation_failed")
-                        .addKeyValue("user_id", usuario.getId())
-                        .setCause(exception)
-                        .log("Falha ao gerar snapshot de carteira");
+            if (usuarios.isEmpty()) {
+                break;
+            }
+
+            for (Usuario usuario : usuarios) {
+                if (!Boolean.TRUE.equals(usuario.getAtivo())) {
+                    continue;
+                }
+
+                try {
+                    snapshotService.gerarSnapshot(usuario);
+                    gerados++;
+                } catch (RuntimeException exception) {
+                    falhas++;
+                    LOGGER.atError()
+                            .addKeyValue("event", "snapshot_generation_failed")
+                            .addKeyValue("user_id", usuario.getId())
+                            .setCause(exception)
+                            .log("Falha ao gerar snapshot de carteira");
+                }
+            }
+
+            ultimoId = usuarios.get(usuarios.size() - 1).getId();
+            if (usuarios.size() < limite) {
+                break;
             }
         }
 

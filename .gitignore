@@ -5,6 +5,27 @@
 **/application-local.properties
 **/application-secrets.properties
 
+# Chaves, bancos e exportações privadas (nunca versionar)
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.sql.gz
+*.sql.zip
+/*.sql
+*.csv
+*.xlsx
+*.ods
+**/backups/
+**/exports/
+
 # Java / Maven
 **/target/
 *.log

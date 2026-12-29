@@ -3,11 +3,12 @@ package com.investmind.service;
 import com.investmind.dto.CarteiraResumoDTO;
 import com.investmind.dto.DistribuicaoAtivoDTO;
 import com.investmind.entity.Investimento;
-import com.investmind.entity.Movimentacao;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.StatusFaturaCartao;
 import com.investmind.enums.StatusParcelaCartao;
 import com.investmind.enums.TipoAtivo;
+import com.investmind.exception.BrapiNaoAutorizadoException;
+import com.investmind.exception.ServicoMercadoIndisponivelException;
 import com.investmind.exception.TickerNaoEncontradoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
@@ -101,9 +102,7 @@ public class CarteiraService {
          * Uma única busca em lote.
          */
         Map<String, BrapiCotacaoDataDTO> cotacoes =
-                brapiClient.buscarCotacoes(
-                        tickers
-                );
+                buscarCotacoesOpcionais(tickers);
 
         for (Investimento investimento : investimentos) {
 
@@ -145,18 +144,12 @@ public class CarteiraService {
                 BrapiCotacaoDataDTO cotacao =
                         cotacoes.get(ticker);
 
-                if (cotacao == null) {
-
-                    throw new TickerNaoEncontradoException(
-                            ticker
-                    );
-                }
-
-                precoAtual =
-                        cotacao.getRegularMarketPrice();
+                precoAtual = cotacao == null
+                        ? precoMedio
+                        : cotacao.getRegularMarketPrice();
 
                 if (precoAtual == null) {
-                    continue;
+                    precoAtual = precoMedio;
                 }
 
             } else {
@@ -204,7 +197,7 @@ public class CarteiraService {
         BigDecimal lucroNaoRealizado =
                 valorAtualInvestimentos.subtract(
                         valorInvestidoTotal
-                );
+                ).setScale(2, RoundingMode.HALF_UP);
 
         /*
          * Lucro obtido pelas vendas.
@@ -212,8 +205,10 @@ public class CarteiraService {
         BigDecimal lucroRealizado =
                 calcularLucroRealizado(
                         usuario.getId()
-                );
+                ).setScale(2, RoundingMode.HALF_UP);
 
+        // O total exibido deve ser a soma dos dois componentes exibidos.
+        // O lucro das vendas é arredondado por operação na consulta agregada.
         BigDecimal lucroTotal =
                 lucroNaoRealizado.add(
                         lucroRealizado
@@ -222,11 +217,11 @@ public class CarteiraService {
         BigDecimal rentabilidade =
                 BigDecimal.ZERO;
 
-        if (
-                valorInvestidoTotal.compareTo(
-                        BigDecimal.ZERO
-                ) > 0
-        ) {
+        // O percentual legado permanece numérico para compatibilidade;
+        // sem custo aberto, zero não deve ser apresentado como retorno.
+        boolean rentabilidadeCalculavel = valorInvestidoTotal.signum() > 0;
+
+        if (rentabilidadeCalculavel) {
 
             rentabilidade =
                     lucroTotal
@@ -301,7 +296,8 @@ public class CarteiraService {
                 lucroNaoRealizado.setScale(
                         2,
                         RoundingMode.HALF_UP
-                )
+                ),
+                rentabilidadeCalculavel
         );
     }
 
@@ -349,9 +345,7 @@ public class CarteiraService {
                         .toList();
 
         Map<String, BrapiCotacaoDataDTO> cotacoes =
-                brapiClient.buscarCotacoes(
-                        tickers
-                );
+                buscarCotacoesOpcionais(tickers);
 
         for (Investimento investimento : investimentos) {
 
@@ -387,18 +381,12 @@ public class CarteiraService {
                 BrapiCotacaoDataDTO cotacao =
                         cotacoes.get(ticker);
 
-                if (cotacao == null) {
-
-                    throw new TickerNaoEncontradoException(
-                            ticker
-                    );
-                }
-
-                precoAtual =
-                        cotacao.getRegularMarketPrice();
+                precoAtual = cotacao == null
+                        ? precoMedio
+                        : cotacao.getRegularMarketPrice();
 
                 if (precoAtual == null) {
-                    continue;
+                    precoAtual = precoMedio;
                 }
 
             } else {
@@ -484,35 +472,18 @@ public class CarteiraService {
     private BigDecimal calcularLucroRealizado(
             Long usuarioId
     ) {
-
-        List<Movimentacao> movimentacoes =
-                movimentacaoRepository
-                        .findByInvestimentoUsuarioId(
-                                usuarioId
-                        );
-
-        return movimentacoes
-                .stream()
-                .map(
-                        Movimentacao::getLucroRealizado
-                )
-                .filter(
-                        valor -> valor != null
-                )
-                .reduce(
-                        BigDecimal.ZERO,
-                        BigDecimal::add
-                );
+        BigDecimal valor = movimentacaoRepository
+                .somarLucroRealizadoPorUsuario(usuarioId);
+        return valor == null ? BigDecimal.ZERO : valor;
     }
 
     private BigDecimal calcularSaldoContas(Long usuarioId) {
-        return contaRepository
+        return contaService.calcularSaldoTotalAtual(
+                contaRepository
                 .findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(
                         usuarioId
                 )
-                .stream()
-                .map(contaService::calcularSaldoAtual)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        );
     }
 
     private BigDecimal calcularFaturasEmAberto(Long usuarioId) {
@@ -525,6 +496,20 @@ public class CarteiraService {
                 )
         );
         return valor == null ? BigDecimal.ZERO : valor;
+    }
+
+    private Map<String, BrapiCotacaoDataDTO> buscarCotacoesOpcionais(
+            List<String> tickers
+    ) {
+        try {
+            return brapiClient.buscarCotacoes(tickers);
+        } catch (
+                BrapiNaoAutorizadoException |
+                ServicoMercadoIndisponivelException |
+                TickerNaoEncontradoException exception
+        ) {
+            return Map.of();
+        }
     }
 
     /*

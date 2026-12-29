@@ -12,6 +12,7 @@ interface ApiRequestOptions<TBody> {
   body?: TBody
   token?: string | null
   signal?: AbortSignal
+  idempotencyKey?: string
 }
 
 interface ApiErrorDetails {
@@ -19,12 +20,14 @@ interface ApiErrorDetails {
   title: string
   message: string
   requestId: string
+  retryAfterSeconds?: number | null
 }
 
 export class ApiError extends Error {
   readonly status: number
   readonly title: string
   readonly requestId: string
+  readonly retryAfterSeconds: number | null
 
   constructor(details: ApiErrorDetails) {
     super(details.message)
@@ -32,11 +35,12 @@ export class ApiError extends Error {
     this.status = details.status
     this.title = details.title
     this.requestId = details.requestId
+    this.retryAfterSeconds = details.retryAfterSeconds ?? null
   }
 }
 
 export const apiBaseUrl = (
-  import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
+  import.meta.env.VITE_API_URL ?? ''
 ).replace(/\/+$/, '')
 
 function createRequestId() {
@@ -68,10 +72,20 @@ function parseJson(text: string): unknown {
   }
 }
 
-export async function apiRequest<TResponse, TBody = never>(
+function jsonContentType(headers: Headers) {
+  const type = headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  return type === 'application/json' || (type?.startsWith('application/') && type.endsWith('+json'))
+}
+
+function retryAfterSeconds(headers: Headers) {
+  const value = headers.get('Retry-After')
+  return value && /^\d+$/.test(value) ? Number(value) : null
+}
+
+async function requestWithHeaders<TResponse, TBody = unknown>(
   path: string,
   options: ApiRequestOptions<TBody> = {},
-): Promise<TResponse> {
+): Promise<{ data: TResponse; headers: Headers; requestId: string; status: number }> {
   const requestId = createRequestId()
   const headers = new Headers({
     Accept: 'application/json',
@@ -83,6 +97,9 @@ export async function apiRequest<TResponse, TBody = never>(
   }
   if (options.token) {
     headers.set('Authorization', `Bearer ${options.token}`)
+  }
+  if (options.idempotencyKey) {
+    headers.set('Idempotency-Key', options.idempotencyKey)
   }
 
   let response: Response
@@ -119,16 +136,147 @@ export async function apiRequest<TResponse, TBody = never>(
 
   if (!response.ok) {
     const error = isErroResponse(payload) ? payload : null
+    const unavailable = response.status >= 500 && !error
 
     throw new ApiError({
       status: response.status,
-      title: error?.erro ?? 'Não foi possível concluir a operação',
+      title: error?.erro ?? (unavailable ? 'API indisponível' : 'Não foi possível concluir a operação'),
       message:
         error?.mensagem ??
-        'A API retornou uma resposta inesperada. Tente novamente.',
+        (unavailable
+          ? 'O serviço não respondeu corretamente. Tente novamente em instantes.'
+          : 'A API retornou uma resposta inesperada. Tente novamente.'),
+      requestId: responseRequestId,
+      retryAfterSeconds: response.status === 429 ? retryAfterSeconds(response.headers) : null,
+    })
+  }
+
+  if (response.status !== 204 && response.status !== 205
+    && (!responseText || !jsonContentType(response.headers) || payload === null)) {
+    throw new ApiError({
+      status: 0,
+      title: 'Resposta da API não confirmada',
+      message: 'O servidor não confirmou o resultado da operação.',
       requestId: responseRequestId,
     })
   }
 
-  return payload as TResponse
+  return { data: payload as TResponse, headers: response.headers, requestId: responseRequestId, status: response.status }
+}
+
+export async function apiRequest<TResponse, TBody = unknown>(
+  path: string,
+  options: ApiRequestOptions<TBody> = {},
+): Promise<TResponse> {
+  return (await requestWithHeaders<TResponse, TBody>(path, options)).data
+}
+
+export async function apiCreatedRequest<TResponse, TBody>(
+  path: string,
+  body: TBody,
+  valid: (value: unknown) => value is TResponse,
+): Promise<TResponse> {
+  const { data, requestId, status } = await requestWithHeaders<unknown, TBody>(path, {
+    method: 'POST', body,
+  })
+  if (status !== 201 || !valid(data)) {
+    throw new ApiError({
+      status: 0,
+      title: 'Cadastro não confirmado',
+      message: 'A API não confirmou a criação da conta.',
+      requestId,
+    })
+  }
+  return data
+}
+
+export interface PagedResult<T> {
+  items: T[]
+  pagina: number
+  tamanho: number
+  temProxima: boolean
+}
+
+export async function apiPageRequest<T>(
+  path: string,
+  token: string,
+  pagina: number,
+  tamanho: number,
+): Promise<PagedResult<T>> {
+  const { data, headers, requestId } = await requestWithHeaders<T[]>(path, { token })
+  const numero = headers.get('X-Page-Number')
+  const limite = headers.get('X-Page-Size')
+  const proxima = headers.get('X-Has-Next')
+
+  if (!Array.isArray(data) || numero !== String(pagina) || limite !== String(tamanho)
+    || (proxima !== 'true' && proxima !== 'false')
+    || (proxima === 'true' && data.length !== tamanho) || data.length > tamanho) {
+    throw new ApiError({
+      status: 0,
+      title: 'Resposta paginada inválida',
+      message: 'A API não confirmou a paginação da lista. Tente novamente.',
+      requestId,
+    })
+  }
+
+  return { items: data, pagina, tamanho, temProxima: proxima === 'true' }
+}
+
+export async function apiDownload(path: string, token: string): Promise<Blob> {
+  const requestId = createRequestId()
+  let response: Response
+
+  try {
+    response = await fetch(`${apiBaseUrl}/${path.replace(/^\//, '')}`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        'X-Request-ID': requestId,
+      },
+    })
+  } catch {
+    throw new ApiError({
+      status: 0,
+      title: 'API indisponível',
+      message: 'Não foi possível conectar à API InvestMind.',
+      requestId,
+    })
+  }
+
+  if (!response.ok) {
+    const payload = parseJson(await response.text())
+    const error = isErroResponse(payload) ? payload : null
+    throw new ApiError({
+      status: response.status,
+      title: error?.erro ?? 'Não foi possível baixar os dados',
+      message: error?.mensagem ?? 'A exportação não pôde ser concluída. Tente novamente.',
+      requestId: response.headers.get('X-Request-ID') ?? requestId,
+    })
+  }
+
+  // A exportação é o único download atual. Conferir apenas prefixo e rodapé
+  // evita transformar todo o JSON financeiro em uma segunda cópia na memória.
+  // O rodapé só é escrito depois de todas as consultas terem terminado.
+  try {
+    const file = await response.blob()
+    const [start, end] = await Promise.all([
+      file.slice(0, 80).text(),
+      file.slice(-80).text(),
+    ])
+    if (
+      start.startsWith('{"formato":"investmind-exportacao-pessoal","versao":1,') &&
+      end.endsWith(',"exportacaoConcluida":true}')
+    ) {
+      return file
+    }
+  } catch {
+    // Uma falha ao consumir o corpo também pode ocorrer após um HTTP 200.
+  }
+
+  throw new ApiError({
+    status: 0,
+    title: 'Exportação incompleta',
+    message: 'O arquivo de exportação está incompleto ou a conexão foi interrompida. Tente novamente.',
+    requestId: response.headers.get('X-Request-ID') ?? requestId,
+  })
 }

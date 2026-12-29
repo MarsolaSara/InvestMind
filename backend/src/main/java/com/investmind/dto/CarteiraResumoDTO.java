@@ -14,6 +14,7 @@ public class CarteiraResumoDTO {
     private Integer quantidadeAtivos;
     private BigDecimal lucroRealizado;
     private BigDecimal lucroNaoRealizado;
+    private boolean rentabilidadeCalculavel;
 
     public CarteiraResumoDTO(
             BigDecimal patrimonioTotal,
@@ -25,7 +26,8 @@ public class CarteiraResumoDTO {
             BigDecimal rentabilidadePercentual,
             Integer quantidadeAtivos,
             BigDecimal lucroRealizado,
-            BigDecimal lucroNaoRealizado
+            BigDecimal lucroNaoRealizado,
+            boolean rentabilidadeCalculavel
     ) {
         this.patrimonioTotal = patrimonioTotal;
         this.saldoContas = saldoContas;
@@ -37,6 +39,7 @@ public class CarteiraResumoDTO {
         this.quantidadeAtivos = quantidadeAtivos;
         this.lucroRealizado = lucroRealizado;
         this.lucroNaoRealizado = lucroNaoRealizado;
+        this.rentabilidadeCalculavel = rentabilidadeCalculavel;
     }
 
     public BigDecimal getPatrimonioTotal() {
@@ -77,5 +80,9 @@ public class CarteiraResumoDTO {
 
     public BigDecimal getLucroNaoRealizado() {
         return lucroNaoRealizado;
+    }
+
+    public boolean isRentabilidadeCalculavel() {
+        return rentabilidadeCalculavel;
     }
 }

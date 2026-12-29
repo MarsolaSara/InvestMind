@@ -28,6 +28,10 @@ public class InvestimentoController {
     @PostMapping
     public ResponseEntity<InvestimentoResponseDTO> cadastrar(
             Authentication authentication,
+            @RequestHeader(
+                    value = "Idempotency-Key",
+                    required = false
+            ) String chaveIdempotencia,
             @Valid @RequestBody InvestimentoCadastroDTO dto
     ) {
 
@@ -39,7 +43,8 @@ public class InvestimentoController {
                 .body(
                         investimentoService.cadastrar(
                                 email,
-                                dto
+                                dto,
+                                chaveIdempotencia
                         )
                 );
     }

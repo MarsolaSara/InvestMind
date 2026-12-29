@@ -1,16 +1,19 @@
 package com.investmind.service;
 
 import com.investmind.dto.ContaFinanceiraCadastroDTO;
+import com.investmind.dto.ContaFinanceiraResponseDTO;
 import com.investmind.entity.ContaFinanceira;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoContaFinanceira;
 import com.investmind.enums.TipoLancamento;
 import com.investmind.exception.ContaFinanceiraJaExisteException;
+import com.investmind.exception.ContaFinanceiraComSaldoException;
 import com.investmind.exception.DataLancamentoInvalidaException;
 import com.investmind.repository.ContaFinanceiraRepository;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.SaldoContaProjection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,21 +66,17 @@ class ContaFinanceiraServiceTest {
                 LocalDate.of(2026, 1, 1)
         );
 
-        when(lancamentoRepository.somarPorContaETiposNoPeriodo(
-                eq(10L),
+        SaldoContaProjection resumo = mock(SaldoContaProjection.class);
+        when(resumo.getContaId()).thenReturn(10L);
+        when(resumo.getSaldoMovimentacoes())
+                .thenReturn(new BigDecimal("300.00"));
+        when(lancamentoRepository.resumirSaldosPorContas(
+                eq(List.of(10L)),
                 eq(StatusLancamento.EFETIVADO),
                 argThat(this::contemReceita),
-                eq(LocalDate.of(2026, 1, 1)),
-                eq(LocalDate.of(2026, 1, 31))
-        )).thenReturn(new BigDecimal("500.00"));
-
-        when(lancamentoRepository.somarPorContaETiposNoPeriodo(
-                eq(10L),
-                eq(StatusLancamento.EFETIVADO),
                 argThat(this::contemDespesa),
-                eq(LocalDate.of(2026, 1, 1)),
                 eq(LocalDate.of(2026, 1, 31))
-        )).thenReturn(new BigDecimal("200.00"));
+        )).thenReturn(List.of(resumo));
 
         BigDecimal saldo = service.calcularSaldo(
                 conta,
@@ -128,6 +128,89 @@ class ContaFinanceiraServiceTest {
         );
 
         verify(contaRepository, never()).save(any());
+    }
+
+    @Test
+    void deveImpedirDesativacaoDeContaComSaldo() {
+        Usuario usuario = new Usuario();
+        usuario.setId(1L);
+        ContaFinanceira conta = criarConta(
+                new BigDecimal("125.50"),
+                LocalDate.now().minusDays(1)
+        );
+        conta.setUsuario(usuario);
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(contaRepository.findByIdAndUsuarioId(10L, 1L))
+                .thenReturn(Optional.of(conta));
+        assertThrows(
+                ContaFinanceiraComSaldoException.class,
+                () -> service.desativar("sara@email.com", 10L)
+        );
+
+        verify(contaRepository, never()).save(any());
+    }
+
+    @Test
+    void deveCalcularSaldosDeTodasAsContasEmUmaConsulta() {
+        Usuario usuario = new Usuario();
+        usuario.setId(1L);
+        ContaFinanceira primeira = criarConta(
+                new BigDecimal("100.00"),
+                LocalDate.of(2026, 1, 1)
+        );
+        primeira.setNome("Conta corrente");
+        primeira.setTipo(TipoContaFinanceira.CORRENTE);
+        primeira.setUsuario(usuario);
+
+        ContaFinanceira segunda = criarConta(
+                new BigDecimal("50.00"),
+                LocalDate.of(2026, 1, 1)
+        );
+        ReflectionTestUtils.setField(segunda, "id", 11L);
+        segunda.setNome("Poupança");
+        segunda.setTipo(TipoContaFinanceira.POUPANCA);
+        segunda.setUsuario(usuario);
+
+        SaldoContaProjection primeiroResumo = mock(SaldoContaProjection.class);
+        when(primeiroResumo.getContaId()).thenReturn(10L);
+        when(primeiroResumo.getSaldoMovimentacoes())
+                .thenReturn(new BigDecimal("25.00"));
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(contaRepository.findByUsuarioIdAndAtivaTrueOrderByNomeAsc(1L))
+                .thenReturn(List.of(primeira, segunda));
+        when(lancamentoRepository.resumirSaldosPorContas(
+                eq(List.of(10L, 11L)),
+                eq(StatusLancamento.EFETIVADO),
+                anyCollection(),
+                anyCollection(),
+                any(LocalDate.class)
+        )).thenReturn(List.of(primeiroResumo));
+
+        List<ContaFinanceiraResponseDTO> resposta = service.listar(
+                "sara@email.com"
+        );
+
+        assertEquals(new BigDecimal("125.00"), resposta.get(0).getSaldoAtual());
+        assertEquals(new BigDecimal("50.00"), resposta.get(1).getSaldoAtual());
+        verify(lancamentoRepository, times(1)).resumirSaldosPorContas(
+                eq(List.of(10L, 11L)),
+                eq(StatusLancamento.EFETIVADO),
+                anyCollection(),
+                anyCollection(),
+                any(LocalDate.class)
+        );
+        verify(lancamentoRepository, never())
+                .somarPorContaETiposNoPeriodo(
+                        anyLong(),
+                        any(),
+                        anyCollection(),
+                        any(),
+                        any()
+                );
     }
 
     private ContaFinanceira criarConta(

@@ -1,6 +1,7 @@
 package com.investmind.service;
 
 import com.investmind.dto.FaturaCartaoResponseDTO;
+import com.investmind.dto.FaturasEmAbertoResumoDTO;
 import com.investmind.dto.ParcelaCartaoResponseDTO;
 import com.investmind.entity.CartaoCredito;
 import com.investmind.entity.FaturaCartao;
@@ -14,12 +15,18 @@ import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.FaturaCartaoRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class FaturaCartaoService {
@@ -66,11 +73,59 @@ public class FaturaCartaoService {
     @Transactional(readOnly = true)
     public List<FaturaCartaoResponseDTO> listar(String email) {
         Usuario usuario = buscarUsuario(email);
-        return faturaRepository
+        List<FaturaCartao> faturas = faturaRepository
                 .findByCartaoUsuarioIdOrderByAnoDescMesDesc(usuario.getId())
-                .stream()
-                .map(this::converter)
+                .stream().toList();
+        Map<Long, List<ParcelaCartao>> parcelasPorFatura =
+                carregarParcelasPorFatura(faturas);
+
+        return faturas.stream()
+                .map(fatura -> converter(
+                        fatura,
+                        parcelasPorFatura.getOrDefault(
+                                fatura.getId(),
+                                Collections.emptyList()
+                        )
+                ))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<FaturaCartaoResponseDTO> listar(
+            String email,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        Slice<FaturaCartao> faturas = faturaRepository
+                .findByCartaoUsuarioIdOrderByAnoDescMesDescIdDesc(
+                        usuario.getId(),
+                        pageable
+                );
+        Map<Long, List<ParcelaCartao>> parcelasPorFatura =
+                carregarParcelasPorFatura(faturas.getContent());
+
+        return faturas.map(fatura -> converter(
+                fatura,
+                parcelasPorFatura.getOrDefault(
+                        fatura.getId(),
+                        Collections.emptyList()
+                )
+        ));
+    }
+
+    @Transactional(readOnly = true)
+    public FaturasEmAbertoResumoDTO resumirEmAberto(String email) {
+        Long usuarioId = buscarUsuario(email).getId();
+        long quantidade = faturaRepository.countByCartaoUsuarioIdAndStatusNot(
+                usuarioId,
+                StatusFaturaCartao.PAGA
+        );
+        BigDecimal valorTotal = parcelaRepository.somarParcelasDeFaturasEmAberto(
+                usuarioId,
+                StatusFaturaCartao.PAGA,
+                StatusParcelaCartao.CANCELADA
+        );
+        return new FaturasEmAbertoResumoDTO(quantidade, valorTotal);
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +134,12 @@ public class FaturaCartaoService {
         FaturaCartao fatura = faturaRepository
                 .findByIdAndCartaoUsuarioId(id, usuario.getId())
                 .orElseThrow(() -> new FaturaCartaoNaoEncontradaException(id));
-        return converter(fatura);
+        List<ParcelaCartao> parcelas = parcelaRepository
+                .findByFaturaIdAndStatusNotOrderByNumeroParcela(
+                        fatura.getId(),
+                        StatusParcelaCartao.CANCELADA
+                );
+        return converter(fatura, parcelas);
     }
 
     @Transactional
@@ -92,6 +152,33 @@ public class FaturaCartaoService {
         faturas.forEach(FaturaCartao::fechar);
         faturaRepository.saveAll(faturas);
         return faturas.size();
+    }
+
+    @Transactional
+    public ResultadoLoteProcessamento fecharLotePendente(
+            LocalDate hoje,
+            long aposId,
+            int tamanhoLote
+    ) {
+        List<FaturaCartao> faturas = faturaRepository
+                .buscarAbertasParaFechamentoAposId(
+                        StatusFaturaCartao.ABERTA,
+                        hoje,
+                        aposId,
+                        PageRequest.of(0, tamanhoLote)
+                );
+        if (faturas.isEmpty()) {
+            return ResultadoLoteProcessamento.vazio(aposId);
+        }
+
+        faturas.forEach(FaturaCartao::fechar);
+        faturaRepository.saveAll(faturas);
+        long ultimoId = faturas.get(faturas.size() - 1).getId();
+        return new ResultadoLoteProcessamento(
+                ultimoId,
+                faturas.size(),
+                faturas.size()
+        );
     }
 
     private FaturaCartao criarFatura(
@@ -111,16 +198,34 @@ public class FaturaCartaoService {
         return faturaRepository.save(fatura);
     }
 
-    private FaturaCartaoResponseDTO converter(FaturaCartao fatura) {
-        List<ParcelaCartao> parcelas = parcelaRepository
-                .findByFaturaIdAndStatusNotOrderByNumeroParcela(
-                        fatura.getId(),
+    private Map<Long, List<ParcelaCartao>> carregarParcelasPorFatura(
+            List<FaturaCartao> faturas
+    ) {
+        if (faturas.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<Long> ids = faturas.stream()
+                .map(FaturaCartao::getId)
+                .toList();
+
+        return parcelaRepository.buscarAtivasPorFaturas(
+                        ids,
                         StatusParcelaCartao.CANCELADA
-                );
-        BigDecimal total = parcelaRepository.somarTotalFatura(
-                fatura.getId(),
-                StatusParcelaCartao.CANCELADA
-        );
+                )
+                .stream()
+                .collect(Collectors.groupingBy(
+                        parcela -> parcela.getFatura().getId()
+                ));
+    }
+
+    private FaturaCartaoResponseDTO converter(
+            FaturaCartao fatura,
+            List<ParcelaCartao> parcelas
+    ) {
+        BigDecimal total = parcelas.stream()
+                .map(ParcelaCartao::getValor)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return new FaturaCartaoResponseDTO(
                 fatura.getId(),
@@ -130,7 +235,7 @@ public class FaturaCartaoService {
                 fatura.getMes(),
                 fatura.getDataFechamento(),
                 fatura.getDataVencimento(),
-                total == null ? BigDecimal.ZERO : total,
+                total,
                 fatura.getStatus(),
                 parcelas.stream().map(this::converterParcela).toList()
         );

@@ -4,9 +4,13 @@ import com.investmind.dto.NotificacaoResponseDTO;
 import com.investmind.entity.Notificacao;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoNotificacao;
+import com.investmind.exception.NotificacaoNaoEncontradaException;
 import com.investmind.repository.NotificacaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -87,6 +91,20 @@ public class NotificacaoService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public Slice<NotificacaoResponseDTO> listar(
+            String email,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        return notificacaoRepository
+                .findByUsuarioIdOrderByDataCriacaoDescIdDesc(
+                        usuario.getId(),
+                        pageable
+                )
+                .map(this::converter);
+    }
+
     public List<NotificacaoResponseDTO> listarNaoLidas(
             String email
     ) {
@@ -102,6 +120,20 @@ public class NotificacaoService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public Slice<NotificacaoResponseDTO> listarNaoLidas(
+            String email,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        return notificacaoRepository
+                .findByUsuarioIdAndLidaFalseOrderByDataCriacaoDescIdDesc(
+                        usuario.getId(),
+                        pageable
+                )
+                .map(this::converter);
+    }
+
     public long contarNaoLidas(
             String email
     ) {
@@ -112,6 +144,13 @@ public class NotificacaoService {
                 .countByUsuarioIdAndLidaFalse(
                         usuario.getId()
                 );
+    }
+
+    @Transactional
+    public void marcarTodasComoLidas(String email) {
+        notificacaoRepository.marcarTodasComoLidas(
+                buscarUsuario(email).getId()
+        );
     }
 
     public NotificacaoResponseDTO marcarComoLida(
@@ -128,8 +167,8 @@ public class NotificacaoService {
                                 usuario.getId()
                         )
                         .orElseThrow(
-                                () -> new RuntimeException(
-                                        "Notificação não encontrada"
+                                () -> new NotificacaoNaoEncontradaException(
+                                        notificacaoId
                                 )
                         );
 
@@ -155,8 +194,8 @@ public class NotificacaoService {
                                 usuario.getId()
                         )
                         .orElseThrow(
-                                () -> new RuntimeException(
-                                        "Notificação não encontrada"
+                                () -> new NotificacaoNaoEncontradaException(
+                                        notificacaoId
                                 )
                         );
 

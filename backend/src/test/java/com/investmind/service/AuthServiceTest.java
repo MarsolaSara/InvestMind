@@ -138,7 +138,8 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(desafio));
         when(passwordEncoder.matches("123456", "codigo-hash"))
                 .thenReturn(true);
-        when(jwtService.gerarToken(usuario)).thenReturn("jwt-valido");
+        when(jwtService.gerarToken(usuario, "127.0.0.1", "JUnit"))
+                .thenReturn("jwt-valido");
 
         LoginResponseDTO resposta = service.verificar2FA(
                 dto,
@@ -147,6 +148,7 @@ class AuthServiceTest {
         );
 
         assertEquals("jwt-valido", resposta.getToken());
+        verify(jwtService).gerarToken(usuario, "127.0.0.1", "JUnit");
         assertTrue(desafio.getUsado());
         verify(historicoLoginService).registrar(
                 usuario,

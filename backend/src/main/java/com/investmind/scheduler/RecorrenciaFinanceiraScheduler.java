@@ -1,8 +1,10 @@
 package com.investmind.scheduler;
 
 import com.investmind.service.RecorrenciaFinanceiraService;
+import com.investmind.service.ResultadoLoteProcessamento;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +19,9 @@ public class RecorrenciaFinanceiraScheduler {
 
     private final RecorrenciaFinanceiraService recorrenciaService;
 
+    @Value("${app.scheduling.batch-size:50}")
+    private int tamanhoLote = 50;
+
     public RecorrenciaFinanceiraScheduler(
             RecorrenciaFinanceiraService recorrenciaService
     ) {
@@ -30,9 +35,24 @@ public class RecorrenciaFinanceiraScheduler {
     public void gerarLancamentosPendentes() {
         LocalDate dataReferencia = LocalDate.now();
         try {
-            int totalGerado = recorrenciaService.gerarPendentesAte(
-                    dataReferencia
-            );
+            int limite = Math.max(1, tamanhoLote);
+            int totalGerado = 0;
+            long ultimoId = 0L;
+
+            while (true) {
+                ResultadoLoteProcessamento resultado = recorrenciaService
+                        .gerarLotePendenteAte(
+                                dataReferencia,
+                                ultimoId,
+                                limite
+                        );
+                totalGerado += resultado.resultados();
+                ultimoId = resultado.ultimoId();
+                if (resultado.itensProcessados() < limite) {
+                    break;
+                }
+            }
+
             LOGGER.atInfo()
                     .addKeyValue("event", "recurrences_job_completed")
                     .addKeyValue("reference_date", dataReferencia)

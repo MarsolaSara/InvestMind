@@ -8,6 +8,7 @@ import com.investmind.exception.MetaFinanceiraNaoEncontradaException;
 import com.investmind.repository.MetaFinanceiraRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,6 +33,7 @@ public class MetaFinanceiraService {
         this.metaAutomacaoService = metaAutomacaoService;
     }
 
+    @Transactional
     public MetaFinanceiraResponseDTO cadastrar(
             String email,
             MetaFinanceiraCadastroDTO dto
@@ -122,6 +124,7 @@ public class MetaFinanceiraService {
         metaRepository.delete(meta);
     }
 
+    @Transactional
     public MetaFinanceiraResponseDTO atualizarValor(
             String email,
             Long id,
@@ -221,13 +224,15 @@ public class MetaFinanceiraService {
             mesesRestantes = 1;
         }
 
+        // O menor valor mensal constante em centavos deve cobrir o restante
+        // ao longo dos meses calculados, sem sugerir zero para meta pendente.
         BigDecimal valorMensalNecessario =
                 valorRestante.divide(
                         BigDecimal.valueOf(
                                 mesesRestantes
                         ),
                         2,
-                        RoundingMode.HALF_UP
+                        RoundingMode.CEILING
                 );
 
         return new MetaFinanceiraResponseDTO(

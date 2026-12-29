@@ -8,9 +8,13 @@ import com.investmind.entity.Investimento;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoAtivo;
 import com.investmind.enums.TipoMovimentacao;
+import com.investmind.exception.BrapiNaoAutorizadoException;
 import com.investmind.exception.InvestimentoJaExisteException;
 import com.investmind.exception.InvestimentoComSaldoException;
 import com.investmind.exception.InvestimentoNaoEncontradoException;
+import com.investmind.exception.OperacaoIdempotenteInconsistenteException;
+import com.investmind.exception.ServicoMercadoIndisponivelException;
+import com.investmind.exception.TickerNaoEncontradoException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
@@ -50,9 +54,47 @@ public class InvestimentoService {
             String email,
             InvestimentoCadastroDTO dto
     ) {
+        return cadastrar(email, dto, null);
+    }
+
+    @Transactional
+    public InvestimentoResponseDTO cadastrar(
+            String email,
+            InvestimentoCadastroDTO dto,
+            String chaveIdempotencia
+    ) {
         Usuario usuario = buscarUsuario(email);
 
         String ticker = dto.getTicker().trim().toUpperCase();
+        String chaveNormalizada = normalizarChaveIdempotencia(
+                chaveIdempotencia
+        );
+
+        if (chaveNormalizada != null) {
+            Investimento existente = investimentoRepository
+                    .findByUsuarioIdAndChaveIdempotencia(
+                            usuario.getId(),
+                            chaveNormalizada
+                    )
+                    .orElse(null);
+            if (existente != null) {
+                if (!ticker.equals(existente.getTicker())
+                        || dto.getTipoAtivo() != existente.getTipoAtivo()) {
+                    throw new OperacaoIdempotenteInconsistenteException();
+                }
+
+                LocalDate dataExistente = dto.getDataCompra() == null
+                        ? existente.getDataCompra()
+                        : dto.getDataCompra();
+                movimentacaoService.registrar(
+                        email,
+                        existente.getId(),
+                        criarMovimentacaoInicial(dto, dataExistente),
+                        chaveNormalizada
+                );
+                return converterComCotacaoAtual(existente);
+            }
+        }
 
         boolean jaExiste = investimentoRepository
                 .findByUsuarioIdAndTickerAndAtivoTrue(usuario.getId(), ticker)
@@ -62,20 +104,10 @@ public class InvestimentoService {
             throw new InvestimentoJaExisteException(ticker);
         }
 
-        BigDecimal precoAtual;
-        String nome;
-
-        if (usaCotacaoBrapiB3(dto.getTipoAtivo())) {
-            BrapiCotacaoDataDTO cotacao = brapiClient.buscarCotacao(ticker);
-            precoAtual = cotacao.getRegularMarketPrice();
-            nome = cotacao.getShortName() != null && !cotacao.getShortName().isBlank()
-                    ? cotacao.getShortName()
-                    : ticker;
-        } else {
-            // Para tipos sem cotação automática neste momento, usamos os dados do lançamento.
-            precoAtual = dto.getPrecoMedio();
-            nome = ticker;
-        }
+        // Este é um registro contábil manual. A cotação externa enriquece as
+        // consultas, mas não pode impedir a gravação dos dados informados.
+        BigDecimal precoAtual = dto.getPrecoMedio();
+        String nome = ticker;
 
         LocalDate dataCompra = dto.getDataCompra() == null
                 ? LocalDate.now()
@@ -85,6 +117,7 @@ public class InvestimentoService {
         investimento.setUsuario(usuario);
         investimento.setTicker(ticker);
         investimento.setNome(nome);
+        investimento.setChaveIdempotencia(chaveNormalizada);
         investimento.setTipoAtivo(dto.getTipoAtivo());
         investimento.setQuantidade(BigDecimal.ZERO);
         investimento.setPrecoMedio(BigDecimal.ZERO);
@@ -92,14 +125,16 @@ public class InvestimentoService {
 
         Investimento salvo = investimentoRepository.save(investimento);
 
-        MovimentacaoCadastroDTO movimentacaoInicial =
-                new MovimentacaoCadastroDTO();
-        movimentacaoInicial.setTipo(TipoMovimentacao.COMPRA);
-        movimentacaoInicial.setQuantidade(dto.getQuantidade());
-        movimentacaoInicial.setPrecoUnitario(dto.getPrecoMedio());
-        movimentacaoInicial.setDataMovimentacao(dataCompra.atStartOfDay());
-        movimentacaoInicial.setContaId(dto.getContaId());
-        movimentacaoService.registrar(email, salvo.getId(), movimentacaoInicial);
+        MovimentacaoCadastroDTO movimentacaoInicial = criarMovimentacaoInicial(
+                dto,
+                dataCompra
+        );
+        movimentacaoService.registrar(
+                email,
+                salvo.getId(),
+                movimentacaoInicial,
+                chaveNormalizada
+        );
 
         Investimento atualizado = investimentoRepository
                 .findByIdAndUsuarioIdAndAtivoTrue(
@@ -109,7 +144,7 @@ public class InvestimentoService {
                 .orElseThrow(
                         () -> new InvestimentoNaoEncontradoException(salvo.getId())
                 );
-        return converterParaDTO(atualizado, precoAtual);
+        return converterParaDTO(atualizado, precoAtual, false);
     }
 
     @Transactional(readOnly = true)
@@ -127,12 +162,14 @@ public class InvestimentoService {
                 .distinct()
                 .toList();
 
-        Map<String, BrapiCotacaoDataDTO> cotacoes =
-                brapiClient.buscarCotacoes(tickers);
+        Map<String, BrapiCotacaoDataDTO> cotacoes = buscarCotacoesOpcionais(
+                tickers
+        );
 
         return investimentos.stream()
                 .map(investimento -> {
                     BigDecimal precoAtual;
+                    boolean cotacaoAtualDisponivel = false;
 
                     if (usaCotacaoBrapiB3(investimento.getTipoAtivo())) {
                         BrapiCotacaoDataDTO cotacao = cotacoes.get(
@@ -141,16 +178,22 @@ public class InvestimentoService {
 
                         precoAtual = cotacao != null
                                 ? cotacao.getRegularMarketPrice()
-                                : null;
+                                : investimento.getPrecoMedio();
+                        cotacaoAtualDisponivel = cotacao != null
+                                && cotacao.getRegularMarketPrice() != null;
                     } else {
                         precoAtual = investimento.getPrecoMedio();
                     }
 
                     if (precoAtual == null) {
-                        precoAtual = BigDecimal.ZERO;
+                        precoAtual = valorOuZero(investimento.getPrecoMedio());
                     }
 
-                    return converterParaDTO(investimento, precoAtual);
+                    return converterParaDTO(
+                            investimento,
+                            precoAtual,
+                            cotacaoAtualDisponivel
+                    );
                 })
                 .toList();
     }
@@ -213,26 +256,42 @@ public class InvestimentoService {
             Investimento investimento
     ) {
         BigDecimal precoAtual;
+        boolean cotacaoAtualDisponivel = false;
 
         if (usaCotacaoBrapiB3(investimento.getTipoAtivo())) {
-            BrapiCotacaoDataDTO cotacao = brapiClient.buscarCotacao(
-                    investimento.getTicker()
-            );
-            precoAtual = cotacao.getRegularMarketPrice();
+            try {
+                BrapiCotacaoDataDTO cotacao = brapiClient.buscarCotacao(
+                        investimento.getTicker()
+                );
+                precoAtual = cotacao == null
+                        ? null : cotacao.getRegularMarketPrice();
+                cotacaoAtualDisponivel = precoAtual != null;
+            } catch (
+                    BrapiNaoAutorizadoException |
+                    ServicoMercadoIndisponivelException |
+                    TickerNaoEncontradoException exception
+            ) {
+                precoAtual = investimento.getPrecoMedio();
+            }
         } else {
             precoAtual = investimento.getPrecoMedio();
         }
 
         if (precoAtual == null) {
-            precoAtual = BigDecimal.ZERO;
+            precoAtual = valorOuZero(investimento.getPrecoMedio());
         }
 
-        return converterParaDTO(investimento, precoAtual);
+        return converterParaDTO(
+                investimento,
+                precoAtual,
+                cotacaoAtualDisponivel
+        );
     }
 
     private InvestimentoResponseDTO converterParaDTO(
             Investimento investimento,
-            BigDecimal precoAtual
+            BigDecimal precoAtual,
+            boolean cotacaoAtualDisponivel
     ) {
         BigDecimal quantidade = investimento.getQuantidade() == null
                 ? BigDecimal.ZERO
@@ -261,6 +320,7 @@ public class InvestimentoService {
                 quantidade,
                 precoMedio,
                 precoAtual,
+                cotacaoAtualDisponivel,
                 valorInvestido.setScale(2, RoundingMode.HALF_UP),
                 valorAtual.setScale(2, RoundingMode.HALF_UP),
                 lucroPrejuizo.setScale(2, RoundingMode.HALF_UP),
@@ -273,6 +333,50 @@ public class InvestimentoService {
         return usuarioRepository
                 .findByEmail(email)
                 .orElseThrow(() -> new UsuarioNaoEncontradoException(email));
+    }
+
+    private MovimentacaoCadastroDTO criarMovimentacaoInicial(
+            InvestimentoCadastroDTO dto,
+            LocalDate dataCompra
+    ) {
+        MovimentacaoCadastroDTO movimentacao = new MovimentacaoCadastroDTO();
+        movimentacao.setTipo(TipoMovimentacao.COMPRA);
+        movimentacao.setQuantidade(dto.getQuantidade());
+        movimentacao.setPrecoUnitario(dto.getPrecoMedio());
+        movimentacao.setDataMovimentacao(dataCompra.atStartOfDay());
+        movimentacao.setContaId(dto.getContaId());
+        return movimentacao;
+    }
+
+    private String normalizarChaveIdempotencia(String chave) {
+        if (chave == null || chave.isBlank()) {
+            return null;
+        }
+        String normalizada = chave.trim();
+        if (!normalizada.matches("[A-Za-z0-9._:-]{8,64}")) {
+            throw new IllegalArgumentException(
+                    "Chave de idempotência inválida"
+            );
+        }
+        return normalizada;
+    }
+
+    private Map<String, BrapiCotacaoDataDTO> buscarCotacoesOpcionais(
+            List<String> tickers
+    ) {
+        try {
+            return brapiClient.buscarCotacoes(tickers);
+        } catch (
+                BrapiNaoAutorizadoException |
+                ServicoMercadoIndisponivelException |
+                TickerNaoEncontradoException exception
+        ) {
+            return Map.of();
+        }
+    }
+
+    private BigDecimal valorOuZero(BigDecimal valor) {
+        return valor == null ? BigDecimal.ZERO : valor;
     }
 
     private boolean usaCotacaoBrapiB3(TipoAtivo tipoAtivo) {

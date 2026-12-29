@@ -163,8 +163,32 @@ class RecorrenciaFinanceiraServiceTest {
                 LocalDate.of(2026, 2, 15),
                 recorrencia.getProximaDataGeracao()
         );
+        verify(lancamentoRepository).existsByOrigemAndReferenciaExterna(
+                OrigemLancamento.RECORRENCIA,
+                "RECORRENCIA:40:2026-01-15"
+        );
         verify(lancamentoRepository, never()).save(any());
         verify(contaService, never()).calcularSaldoAtual(any());
+    }
+
+    @Test
+    void deveAvancarSemDuplicarQuandoVinculoEDataJaExistem() {
+        LocalDate data = LocalDate.of(2026, 1, 15);
+        RecorrenciaFinanceira recorrencia = criarRecorrencia(data, 15);
+        when(recorrenciaRepository.buscarPendentesParaAtualizacao(data))
+                .thenReturn(List.of(recorrencia));
+        when(lancamentoRepository.existsByRecorrenciaIdAndDataLancamento(40L, data))
+                .thenReturn(true);
+
+        assertEquals(0, service.gerarPendentesAte(data));
+
+        assertEquals(LocalDate.of(2026, 2, 15),
+                recorrencia.getProximaDataGeracao());
+        verify(recorrenciaRepository).save(recorrencia);
+        verify(lancamentoRepository, never()).existsByOrigemAndReferenciaExterna(
+                any(), anyString());
+        verify(lancamentoRepository, never()).save(any());
+        verifyNoInteractions(orcamentoService, contaService);
     }
 
     @Test

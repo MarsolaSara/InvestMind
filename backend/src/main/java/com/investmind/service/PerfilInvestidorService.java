@@ -5,6 +5,7 @@ import com.investmind.entity.*;
 import com.investmind.enums.TipoPerfilInvestidor;
 import com.investmind.exception.AlternativaNaoEncontradaException;
 import com.investmind.exception.PerguntaRespondidaMaisDeUmaVezException;
+import com.investmind.exception.PerfilInvestidorNaoEncontradoException;
 import com.investmind.exception.QuestionarioIncompletoException;
 import com.investmind.exception.RespostaQuestionarioInvalidaException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
@@ -159,9 +160,7 @@ public class PerfilInvestidorService {
                 perfilInvestidorRepository
                         .findByUsuarioId(usuario.getId())
                         .orElseThrow(
-                                () -> new RuntimeException(
-                                        "Perfil do investidor ainda não calculado"
-                                )
+                                PerfilInvestidorNaoEncontradoException::new
                         );
 
         return new PerfilInvestidorResponseDTO(
@@ -190,9 +189,7 @@ public class PerfilInvestidorService {
 
         return usuarioRepository.findByEmail(email)
                 .orElseThrow(
-                        () -> new RuntimeException(
-                                "Usuário autenticado não encontrado"
-                        )
+                        () -> new UsuarioNaoEncontradoException(email)
                 );
     }
 

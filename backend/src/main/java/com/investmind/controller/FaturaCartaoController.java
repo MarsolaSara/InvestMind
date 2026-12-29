@@ -1,6 +1,8 @@
 package com.investmind.controller;
 
+import com.investmind.controller.support.PaginacaoHttp;
 import com.investmind.dto.FaturaCartaoResponseDTO;
+import com.investmind.dto.FaturasEmAbertoResumoDTO;
 import com.investmind.dto.PagamentoFaturaCadastroDTO;
 import com.investmind.dto.PagamentoFaturaResponseDTO;
 import com.investmind.service.FaturaCartaoService;
@@ -30,10 +32,29 @@ public class FaturaCartaoController {
 
     @GetMapping
     public ResponseEntity<List<FaturaCartaoResponseDTO>> listar(
+            Authentication authentication,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
+    ) {
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    faturaService.listar(
+                            authentication.getName(),
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
+        return ResponseEntity.ok(
+                faturaService.listar(authentication.getName())
+        );
+    }
+
+    @GetMapping("/resumo")
+    public ResponseEntity<FaturasEmAbertoResumoDTO> resumo(
             Authentication authentication
     ) {
         return ResponseEntity.ok(
-                faturaService.listar(authentication.getName())
+                faturaService.resumirEmAberto(authentication.getName())
         );
     }
 

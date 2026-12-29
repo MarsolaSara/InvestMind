@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Size;
 public class TrocaSenhaDTO {
 
     @NotBlank(message = "A senha atual é obrigatória")
+    @Size(max = 64, message = "A senha atual deve possuir no máximo 64 caracteres")
     private String senhaAtual;
 
     @NotBlank(message = "A nova senha é obrigatória")
@@ -17,6 +18,10 @@ public class TrocaSenhaDTO {
     private String novaSenha;
 
     @NotBlank(message = "A confirmação da senha é obrigatória")
+    @Size(
+            max = 64,
+            message = "A confirmação deve possuir no máximo 64 caracteres"
+    )
     private String confirmacaoSenha;
 
     public String getSenhaAtual() {

@@ -4,6 +4,7 @@ import com.investmind.dto.ExclusaoContaDTO;
 import com.investmind.dto.TrocaSenhaDTO;
 import com.investmind.dto.UsuarioAtualizacaoDTO;
 import com.investmind.entity.Usuario;
+import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.CodigoVerificacaoRepository;
 import com.investmind.repository.DesafioAutenticacaoRepository;
 import com.investmind.repository.UsuarioRepository;
@@ -13,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
@@ -128,14 +128,11 @@ class UsuarioServiceTest {
 
     @Test
     void deveImpedirAcessoAUsuarioDeOutroDono() {
-        Usuario outroUsuario = usuario(2L, "outro@email.com");
-        when(usuarioRepository.findById(2L))
-                .thenReturn(Optional.of(outroUsuario));
         when(usuarioRepository.findByEmailIgnoreCase("sara@email.com"))
                 .thenReturn(Optional.of(usuario));
 
         assertThrows(
-                AccessDeniedException.class,
+                UsuarioNaoEncontradoException.class,
                 () -> service.buscarPorId(2L, "sara@email.com")
         );
     }

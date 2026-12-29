@@ -17,6 +17,7 @@ import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.RecorrenciaFinanceiraRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -138,6 +139,35 @@ public class RecorrenciaFinanceiraService {
         return totalGerado;
     }
 
+    @Transactional
+    public ResultadoLoteProcessamento gerarLotePendenteAte(
+            LocalDate limite,
+            long aposId,
+            int tamanhoLote
+    ) {
+        List<RecorrenciaFinanceira> pendentes = recorrenciaRepository
+                .buscarPendentesParaAtualizacaoAposId(
+                        limite,
+                        aposId,
+                        PageRequest.of(0, tamanhoLote)
+                );
+        if (pendentes.isEmpty()) {
+            return ResultadoLoteProcessamento.vazio(aposId);
+        }
+
+        int totalGerado = 0;
+        for (RecorrenciaFinanceira recorrencia : pendentes) {
+            totalGerado += gerarOcorrencias(recorrencia, limite);
+        }
+
+        long ultimoId = pendentes.get(pendentes.size() - 1).getId();
+        return new ResultadoLoteProcessamento(
+                ultimoId,
+                pendentes.size(),
+                totalGerado
+        );
+    }
+
     private int gerarOcorrencias(
             RecorrenciaFinanceira recorrencia,
             LocalDate limite
@@ -162,9 +192,12 @@ public class RecorrenciaFinanceiraService {
 
             String referencia = criarReferencia(recorrencia, dataGeracao);
 
-            if (!lancamentoRepository.existsByOrigemAndReferenciaExterna(
-                    OrigemLancamento.RECORRENCIA,
-                    referencia
+            // A V12 também torna único o par recorrência/data, mesmo se
+            // origem ou referência de uma linha histórica divergirem.
+            if (!lancamentoRepository.existsByRecorrenciaIdAndDataLancamento(
+                    recorrencia.getId(), dataGeracao
+            ) && !lancamentoRepository.existsByOrigemAndReferenciaExterna(
+                    OrigemLancamento.RECORRENCIA, referencia
             )) {
                 lancamentoRepository.save(
                         criarLancamento(recorrencia, dataGeracao, referencia)

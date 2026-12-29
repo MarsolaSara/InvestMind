@@ -108,6 +108,7 @@ public class DashboardService {
                 carteira.getLucroNaoRealizado(),
 
                 carteira.getRentabilidadePercentual(),
+                carteira.isRentabilidadeCalculavel(),
 
                 carteira.getQuantidadeAtivos(),
 

@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mail.MailException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,13 +16,16 @@ import org.springframework.security.authentication.InsufficientAuthenticationExc
 import org.springframework.security.authentication.LockedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import com.investmind.exception.QuestionarioIncompletoException;
 import com.investmind.exception.PerguntaRespondidaMaisDeUmaVezException;
 
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 
 @RestControllerAdvice
@@ -30,6 +34,23 @@ public class GlobalExceptionHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger(
             GlobalExceptionHandler.class
     );
+
+    @ExceptionHandler(MailException.class)
+    public ResponseEntity<ErroResponse> emailIndisponivel(
+            MailException exception, HttpServletRequest request
+    ) {
+        LOGGER.atWarn()
+                .addKeyValue("event", "email_delivery_unavailable")
+                .addKeyValue("http.method", request.getMethod())
+                .addKeyValue("url.path", request.getRequestURI())
+                .addKeyValue("mail.exception", exception.getClass().getSimpleName())
+                .log("Envio de e-mail não confirmado");
+        return erro(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Serviço de e-mail indisponível",
+                "Não foi possível confirmar o envio do código. Verifique seu e-mail e tente novamente mais tarde."
+        );
+    }
 
     @ExceptionHandler(UsuarioNaoEncontradoException.class)
     public ResponseEntity<ErroResponse> usuarioNaoEncontrado(
@@ -203,6 +224,17 @@ public class GlobalExceptionHandler {
                 .body(erro);
     }
 
+    @ExceptionHandler(NotificacaoNaoEncontradaException.class)
+    public ResponseEntity<ErroResponse> notificacaoNaoEncontrada(
+            NotificacaoNaoEncontradaException exception
+    ) {
+        return erro(
+                HttpStatus.NOT_FOUND,
+                "Notificação não encontrada",
+                exception.getMessage()
+        );
+    }
+
     @ExceptionHandler(LancamentoNaoEncontradoException.class)
     public ResponseEntity<ErroResponse> lancamentoNaoEncontrado(
             LancamentoNaoEncontradoException exception
@@ -285,6 +317,50 @@ public class GlobalExceptionHandler {
                 .body(erro);
     }
 
+    @ExceptionHandler(ConsentimentoAssistenteObrigatorioException.class)
+    public ResponseEntity<ErroResponse> consentimentoAssistenteObrigatorio(
+            ConsentimentoAssistenteObrigatorioException exception
+    ) {
+        return erro(
+                HttpStatus.FORBIDDEN,
+                "Consentimento necessário",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(AssistenteIndisponivelException.class)
+    public ResponseEntity<ErroResponse> assistenteIndisponivel(
+            AssistenteIndisponivelException exception
+    ) {
+        return erro(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Assistente generativo indisponível",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(SolicitacaoAssistenteInseguraException.class)
+    public ResponseEntity<ErroResponse> solicitacaoAssistenteInsegura(
+            SolicitacaoAssistenteInseguraException exception
+    ) {
+        return erro(
+                HttpStatus.BAD_REQUEST,
+                "Pergunta não permitida",
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(PerfilInvestidorNaoEncontradoException.class)
+    public ResponseEntity<ErroResponse> perfilInvestidorNaoEncontrado(
+            PerfilInvestidorNaoEncontradoException exception
+    ) {
+        return erro(
+                HttpStatus.NOT_FOUND,
+                "Perfil de investidor não encontrado",
+                exception.getMessage()
+        );
+    }
+
     @ExceptionHandler(ContaFinanceiraNaoEncontradaException.class)
     public ResponseEntity<ErroResponse> contaFinanceiraNaoEncontrada(
             ContaFinanceiraNaoEncontradaException exception
@@ -317,6 +393,17 @@ public class GlobalExceptionHandler {
                 .body(erro);
     }
 
+    @ExceptionHandler(ContaFinanceiraComSaldoException.class)
+    public ResponseEntity<ErroResponse> contaFinanceiraComSaldo(
+            ContaFinanceiraComSaldoException exception
+    ) {
+        return erro(
+                HttpStatus.CONFLICT,
+                "Conta possui saldo",
+                exception.getMessage()
+        );
+    }
+
     @ExceptionHandler({
             CategoriaIncompativelException.class,
             DataLancamentoInvalidaException.class,
@@ -325,7 +412,8 @@ public class GlobalExceptionHandler {
             TipoRecorrenciaInvalidoException.class,
             DataPagamentoFaturaInvalidaException.class,
             DataMovimentacaoInvalidaException.class,
-            ValorMovimentacaoInvalidoException.class
+            ValorMovimentacaoInvalidoException.class,
+            QuantidadePosicaoExcedidaException.class
     })
     public ResponseEntity<ErroResponse> regraFinanceiraInvalida(
             RuntimeException exception
@@ -443,6 +531,7 @@ public class GlobalExceptionHandler {
             ValorParcelasInvalidoException.class,
             FaturaJaPagaException.class,
             CompraComParcelaPagaException.class,
+            CompraCartaoInconsistenteException.class,
             FaturaSemSaldoException.class,
             PagamentoFaturaInconsistenteException.class,
             LancamentoGerenciadoNaoPodeSerExcluidoException.class
@@ -500,7 +589,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
             MovimentacaoRetroativaNaoPermitidaException.class,
-            InvestimentoComSaldoException.class
+            InvestimentoComSaldoException.class,
+            OperacaoIdempotenteInconsistenteException.class
     })
     public ResponseEntity<ErroResponse> operacaoInvestimentoInvalida(
             RuntimeException exception
@@ -539,6 +629,20 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "Corpo da requisição inválido",
                 "Verifique o formato e os valores enviados"
+        );
+    }
+
+    @ExceptionHandler({
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class,
+            DateTimeException.class,
+            IllegalArgumentException.class
+    })
+    public ResponseEntity<ErroResponse> parametroInvalido(Exception exception) {
+        return erro(
+                HttpStatus.BAD_REQUEST,
+                "Parâmetro inválido",
+                "Verifique os parâmetros informados"
         );
     }
 

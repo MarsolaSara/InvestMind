@@ -3,6 +3,7 @@ package com.investmind.repository;
 import com.investmind.entity.OrcamentoMensal;
 import com.investmind.enums.CategoriaFinanceira;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -66,14 +67,34 @@ public interface OrcamentoMensalRepository
     @Query("""
             SELECT o
             FROM OrcamentoMensal o
+            JOIN FETCH o.usuario u
             WHERE o.ano = :ano
               AND o.mes = :mes
               AND o.ativo = true
-              AND o.usuario.ativo = true
+              AND u.ativo = true
             ORDER BY o.id
             """)
     List<OrcamentoMensal> buscarAtivosParaAtualizacao(
             @Param("ano") Integer ano,
             @Param("mes") Integer mes
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT o
+            FROM OrcamentoMensal o
+            JOIN FETCH o.usuario u
+            WHERE o.ano = :ano
+              AND o.mes = :mes
+              AND o.ativo = true
+              AND u.ativo = true
+              AND o.id > :aposId
+            ORDER BY o.id
+            """)
+    List<OrcamentoMensal> buscarAtivosParaAtualizacaoAposId(
+            @Param("ano") Integer ano,
+            @Param("mes") Integer mes,
+            @Param("aposId") Long aposId,
+            Pageable pageable
     );
 }

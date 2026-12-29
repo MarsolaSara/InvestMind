@@ -6,12 +6,15 @@ import com.investmind.entity.*;
 import com.investmind.enums.*;
 import com.investmind.exception.*;
 import com.investmind.repository.*;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class PagamentoFaturaService {
@@ -49,11 +52,14 @@ public class PagamentoFaturaService {
             PagamentoFaturaCadastroDTO dto
     ) {
         Usuario usuario = buscarUsuario(email);
-        FaturaCartao faturaInicial = buscarFatura(usuario.getId(), faturaId);
+        // Só o ID: carregar a fatura antes do lock pode reter uma versão obsoleta.
+        Long cartaoId = faturaRepository
+                .buscarCartaoIdDaFaturaDoUsuario(faturaId, usuario.getId())
+                .orElseThrow(() -> new FaturaCartaoNaoEncontradaException(faturaId));
 
         CartaoCredito cartao = cartaoService.buscarDoUsuarioParaAtualizacao(
                 usuario.getId(),
-                faturaInicial.getCartao().getId()
+                cartaoId
         );
         FaturaCartao fatura = buscarFaturaParaAtualizacao(
                 usuario.getId(),
@@ -80,6 +86,7 @@ public class PagamentoFaturaService {
         );
         contaService.validarDataLancamento(conta, dto.getDataPagamento());
 
+        fatura.fechar();
         PagamentoFatura pagamento = new PagamentoFatura();
         pagamento.setUsuario(usuario);
         pagamento.setFatura(fatura);
@@ -108,6 +115,20 @@ public class PagamentoFaturaService {
                 .stream()
                 .map(this::converter)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<PagamentoFaturaResponseDTO> listar(
+            String email,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        return pagamentoRepository
+                .findByUsuarioIdOrderByDataPagamentoDescIdDesc(
+                        usuario.getId(),
+                        pageable
+                )
+                .map(this::converter);
     }
 
     @Transactional(readOnly = true)
@@ -155,14 +176,7 @@ public class PagamentoFaturaService {
                         () -> new PagamentoFaturaInconsistenteException(id)
                 );
 
-        if (fatura.getStatus() != StatusFaturaCartao.PAGA
-                || parcelas.isEmpty()
-                || parcelas.stream().anyMatch(
-                        parcela -> parcela.getStatus()
-                                != StatusParcelaCartao.PAGA
-                )) {
-            throw new PagamentoFaturaInconsistenteException(id);
-        }
+        validarEstorno(pagamento, fatura, parcelas, lancamento);
 
         lancamento.cancelar();
         lancamentoRepository.save(lancamento);
@@ -189,9 +203,40 @@ public class PagamentoFaturaService {
                 || !dataPagamento.isAfter(fatura.getDataFechamento())) {
             throw new DataPagamentoFaturaInvalidaException();
         }
+    }
 
-        if (fatura.getStatus() == StatusFaturaCartao.ABERTA) {
-            fatura.fechar();
+    private void validarEstorno(
+            PagamentoFatura pagamento,
+            FaturaCartao fatura,
+            List<ParcelaCartao> parcelas,
+            LancamentoFinanceiro lancamento
+    ) {
+        if (fatura.getStatus() != StatusFaturaCartao.PAGA
+                || parcelas.isEmpty()
+                || parcelas.stream().anyMatch(
+                        parcela -> parcela.getStatus()
+                                != StatusParcelaCartao.PAGA
+                                || parcelaInconsistente(parcela, fatura)
+                )
+                || parcelas.stream()
+                        .map(ParcelaCartao::getValor)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .compareTo(pagamento.getValor()) != 0
+                || lancamento.getStatus() != StatusLancamento.EFETIVADO
+                || lancamento.getTipo() != TipoLancamento.PAGAMENTO_FATURA
+                || lancamento.getOrigem() != OrigemLancamento.FATURA
+                || lancamento.getCategoria() != CategoriaFinanceira.CARTAO
+                || lancamento.getUsuario() == null
+                || !Objects.equals(lancamento.getUsuario().getId(),
+                        pagamento.getUsuario().getId())
+                || lancamento.getConta() == null
+                || !Objects.equals(lancamento.getConta().getId(),
+                        pagamento.getConta().getId())
+                || lancamento.getValor() == null
+                || lancamento.getValor().compareTo(pagamento.getValor()) != 0
+                || !Objects.equals(lancamento.getDataLancamento(),
+                        pagamento.getDataPagamento())) {
+            throw new PagamentoFaturaInconsistenteException(pagamento.getId());
         }
     }
 
@@ -204,9 +249,27 @@ public class PagamentoFaturaService {
         }
         if (parcelas.stream().anyMatch(
                 parcela -> parcela.getStatus() != StatusParcelaCartao.PENDENTE
+                        || parcelaInconsistente(parcela, fatura)
         )) {
             throw new PagamentoFaturaInconsistenteException(fatura.getId());
         }
+    }
+
+    private boolean parcelaInconsistente(
+            ParcelaCartao parcela,
+            FaturaCartao fatura
+    ) {
+        Long cartaoId = fatura.getCartao().getId();
+        return parcela.getCompra() == null
+                || parcela.getCompra().getStatus() != StatusCompraCartao.ATIVA
+                || parcela.getCompra().getCartao() == null
+                || !Objects.equals(parcela.getCompra().getCartao().getId(), cartaoId)
+                || parcela.getCartao() == null
+                || !Objects.equals(parcela.getCartao().getId(), cartaoId)
+                || parcela.getFatura() == null
+                || !Objects.equals(parcela.getFatura().getId(), fatura.getId())
+                || parcela.getValor() == null
+                || parcela.getValor().signum() <= 0;
     }
 
     private ContaFinanceira buscarContaPagamento(
@@ -246,14 +309,6 @@ public class PagamentoFaturaService {
                         + ":PAGAMENTO:" + pagamento.getId()
         );
         return lancamento;
-    }
-
-    private FaturaCartao buscarFatura(Long usuarioId, Long faturaId) {
-        return faturaRepository
-                .findByIdAndCartaoUsuarioId(faturaId, usuarioId)
-                .orElseThrow(
-                        () -> new FaturaCartaoNaoEncontradaException(faturaId)
-                );
     }
 
     private FaturaCartao buscarFaturaParaAtualizacao(

@@ -1,6 +1,7 @@
 package com.investmind.service;
 
 import com.investmind.dto.CartaoCreditoCadastroDTO;
+import com.investmind.dto.CartaoCreditoResponseDTO;
 import com.investmind.entity.CartaoCredito;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.StatusParcelaCartao;
@@ -8,6 +9,7 @@ import com.investmind.exception.LimiteCartaoInvalidoException;
 import com.investmind.repository.CartaoCreditoRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.ValorCartaoProjection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,5 +89,43 @@ class CartaoCreditoServiceTest {
 
         verify(cartaoRepository, never()).save(any());
         verify(cartaoRepository).buscarPorIdEUsuarioParaAtualizacao(10L, 1L);
+    }
+
+    @Test
+    void deveSomarLimitesDeTodosOsCartoesEmUmaConsulta() {
+        CartaoCredito secundario = new CartaoCredito();
+        ReflectionTestUtils.setField(secundario, "id", 11L);
+        secundario.setUsuario(usuario);
+        secundario.setNome("Cartão secundário");
+        secundario.setLimiteTotal(new BigDecimal("500.00"));
+        secundario.setDiaFechamento(5);
+        secundario.setDiaVencimento(15);
+
+        ValorCartaoProjection resumo = mock(ValorCartaoProjection.class);
+        when(resumo.getCartaoId()).thenReturn(10L);
+        when(resumo.getValor()).thenReturn(new BigDecimal("250.00"));
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(cartaoRepository.findByUsuarioIdAndStatusOrderByNomeAsc(
+                1L,
+                com.investmind.enums.StatusCartao.ATIVO
+        )).thenReturn(List.of(cartao, secundario));
+        when(parcelaRepository.somarLimiteUtilizadoPorCartoes(
+                List.of(10L, 11L),
+                List.of(StatusParcelaCartao.PENDENTE)
+        )).thenReturn(List.of(resumo));
+
+        List<CartaoCreditoResponseDTO> resposta = service.listar(
+                "sara@email.com"
+        );
+
+        assertEquals(new BigDecimal("250.00"), resposta.get(0).limiteUtilizado());
+        assertEquals(new BigDecimal("0.00"), resposta.get(1).limiteUtilizado());
+        verify(parcelaRepository, times(1)).somarLimiteUtilizadoPorCartoes(
+                List.of(10L, 11L),
+                List.of(StatusParcelaCartao.PENDENTE)
+        );
+        verify(parcelaRepository, never())
+                .somarLimiteUtilizado(anyLong(), anyCollection());
     }
 }

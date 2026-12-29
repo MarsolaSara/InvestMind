@@ -1,5 +1,6 @@
 package com.investmind.controller;
 
+import com.investmind.controller.support.PaginacaoHttp;
 import com.investmind.dto.TransferenciaCadastroDTO;
 import com.investmind.dto.TransferenciaResponseDTO;
 import com.investmind.service.TransferenciaFinanceiraService;
@@ -40,8 +41,20 @@ public class TransferenciaFinanceiraController {
     public ResponseEntity<List<TransferenciaResponseDTO>> listarMes(
             Authentication authentication,
             @RequestParam int ano,
-            @RequestParam int mes
+            @RequestParam int mes,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    transferenciaService.listarMes(
+                            authentication.getName(),
+                            ano,
+                            mes,
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 transferenciaService.listarMes(
                         authentication.getName(),

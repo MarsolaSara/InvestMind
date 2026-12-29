@@ -2,20 +2,44 @@ package com.investmind.service;
 
 import com.investmind.entity.HistoricoLogin;
 import com.investmind.entity.Usuario;
+import com.investmind.dto.HistoricoLoginResponseDTO;
 import com.investmind.enums.ResultadoLogin;
+import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.HistoricoLoginRepository;
+import com.investmind.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 public class HistoricoLoginService {
 
     private final HistoricoLoginRepository historicoRepository;
+    private final UsuarioRepository usuarioRepository;
 
     public HistoricoLoginService(
-            HistoricoLoginRepository historicoRepository
+            HistoricoLoginRepository historicoRepository,
+            UsuarioRepository usuarioRepository
     ) {
         this.historicoRepository = historicoRepository;
+        this.usuarioRepository = usuarioRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistoricoLoginResponseDTO> listarDoTitular(String email) {
+        Usuario usuario = usuarioRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new UsuarioNaoEncontradoException(email));
+        return historicoRepository
+                .findTop20ByUsuarioIdOrderByDataDesc(usuario.getId())
+                .stream()
+                .map(evento -> new HistoricoLoginResponseDTO(
+                        evento.getResultado(),
+                        evento.getData(),
+                        evento.getIp(),
+                        evento.getUserAgent()
+                ))
+                .toList();
     }
 
     @Transactional

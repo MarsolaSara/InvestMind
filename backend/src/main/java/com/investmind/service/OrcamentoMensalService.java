@@ -14,14 +14,18 @@ import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.OrcamentoMensalRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.ConsumoCategoriaUsuarioProjection;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class OrcamentoMensalService {
@@ -94,16 +98,21 @@ public class OrcamentoMensalService {
         Usuario usuario = buscarUsuario(email);
         YearMonth competencia = YearMonth.of(ano, mes);
 
-        return orcamentoRepository
+        List<OrcamentoMensal> orcamentos = orcamentoRepository
                 .findByUsuarioIdAndAnoAndMesAndAtivoTrueOrderByCategoriaAsc(
                         usuario.getId(),
                         competencia.getYear(),
                         competencia.getMonthValue()
-                )
-                .stream()
+                );
+        Map<ChaveConsumo, BigDecimal> consumos = calcularConsumos(
+                orcamentos,
+                competencia
+        );
+
+        return orcamentos.stream()
                 .map(orcamento -> converter(
                         orcamento,
-                        calcularConsumo(orcamento)
+                        consumoOuZero(consumos, orcamento)
                 ))
                 .toList();
     }
@@ -172,12 +181,109 @@ public class OrcamentoMensalService {
                         competencia.getYear(),
                         competencia.getMonthValue()
                 );
+        Map<ChaveConsumo, BigDecimal> consumos = calcularConsumos(
+                orcamentos,
+                competencia
+        );
 
         orcamentos.forEach(orcamento -> alertarSeNecessario(
                 orcamento,
-                calcularConsumo(orcamento)
+                consumoOuZero(consumos, orcamento)
         ));
         return orcamentos.size();
+    }
+
+    @Transactional
+    public ResultadoLoteProcessamento avaliarLoteCompetencia(
+            YearMonth competencia,
+            long aposId,
+            int tamanhoLote
+    ) {
+        List<OrcamentoMensal> orcamentos = orcamentoRepository
+                .buscarAtivosParaAtualizacaoAposId(
+                        competencia.getYear(),
+                        competencia.getMonthValue(),
+                        aposId,
+                        PageRequest.of(0, tamanhoLote)
+                );
+        if (orcamentos.isEmpty()) {
+            return ResultadoLoteProcessamento.vazio(aposId);
+        }
+
+        Map<ChaveConsumo, BigDecimal> consumos = calcularConsumos(
+                orcamentos,
+                competencia
+        );
+        orcamentos.forEach(orcamento -> alertarSeNecessario(
+                orcamento,
+                consumoOuZero(consumos, orcamento)
+        ));
+
+        long ultimoId = orcamentos.get(orcamentos.size() - 1).getId();
+        return new ResultadoLoteProcessamento(
+                ultimoId,
+                orcamentos.size(),
+                orcamentos.size()
+        );
+    }
+
+    private Map<ChaveConsumo, BigDecimal> calcularConsumos(
+            List<OrcamentoMensal> orcamentos,
+            YearMonth competencia
+    ) {
+        if (orcamentos.isEmpty()) {
+            return Map.of();
+        }
+
+        List<Long> usuarioIds = orcamentos.stream()
+                .map(orcamento -> orcamento.getUsuario().getId())
+                .distinct()
+                .toList();
+        LocalDate inicio = competencia.atDay(1);
+        LocalDate fim = competencia.atEndOfMonth();
+        Map<ChaveConsumo, BigDecimal> consumos = new HashMap<>();
+
+        adicionarConsumos(
+                consumos,
+                lancamentoRepository.resumirDespesasPorUsuariosECategorias(
+                        usuarioIds,
+                        TipoLancamento.DESPESA,
+                        StatusLancamento.EFETIVADO,
+                        inicio,
+                        fim
+                )
+        );
+        adicionarConsumos(
+                consumos,
+                parcelaRepository.resumirPorUsuariosCategoriasEVencimento(
+                        usuarioIds,
+                        StatusParcelaCartao.CANCELADA,
+                        inicio,
+                        fim
+                )
+        );
+
+        consumos.replaceAll((chave, valor) -> valor.setScale(
+                2,
+                RoundingMode.HALF_UP
+        ));
+        return consumos;
+    }
+
+    private void adicionarConsumos(
+            Map<ChaveConsumo, BigDecimal> consumos,
+            List<ConsumoCategoriaUsuarioProjection> resumos
+    ) {
+        for (ConsumoCategoriaUsuarioProjection resumo : resumos) {
+            consumos.merge(
+                    new ChaveConsumo(
+                            resumo.getUsuarioId(),
+                            resumo.getCategoria()
+                    ),
+                    valorOuZero(resumo.getValor()),
+                    BigDecimal::add
+            );
+        }
     }
 
     private BigDecimal calcularConsumo(OrcamentoMensal orcamento) {
@@ -225,7 +331,7 @@ public class OrcamentoMensalService {
                 orcamento.getAno()
         );
 
-        if (percentual.compareTo(PERCENTUAL_EXCEDIDO) >= 0) {
+        if (consumido.compareTo(orcamento.getValorLimite()) >= 0) {
             notificacaoService.criarSeNaoExistir(
                     orcamento.getUsuario(),
                     "Orçamento excedido: " + categoria,
@@ -235,12 +341,15 @@ public class OrcamentoMensalService {
                     TipoNotificacao.RISCO,
                     criarCodigoReferencia(orcamento, "100")
             );
-        } else if (percentual.compareTo(PERCENTUAL_ALERTA) >= 0) {
+        } else if (atingiuFaixaDeAlerta(
+                consumido, orcamento.getValorLimite())) {
             notificacaoService.criarSeNaoExistir(
                     orcamento.getUsuario(),
                     "Orçamento próximo do limite: " + categoria,
                     "O orçamento de " + categoria + " para " + competencia
-                            + " já consumiu " + percentual + "% do limite.",
+                            + " já consumiu " + percentual
+                            + "% (arredondado) do limite (R$ " + consumido
+                            + " de R$ " + orcamento.getValorLimite() + ").",
                     TipoNotificacao.ALERTA,
                     criarCodigoReferencia(orcamento, "80")
             );
@@ -264,7 +373,7 @@ public class OrcamentoMensalService {
                 consumido,
                 orcamento.getValorLimite().subtract(consumido),
                 percentual,
-                definirStatus(percentual),
+                definirStatus(consumido, orcamento.getValorLimite()),
                 orcamento.getDataCriacao(),
                 orcamento.getDataAtualizacao()
         );
@@ -279,14 +388,26 @@ public class OrcamentoMensalService {
                 .divide(limite, 2, RoundingMode.HALF_UP);
     }
 
-    private StatusOrcamentoMensal definirStatus(BigDecimal percentual) {
-        if (percentual.compareTo(PERCENTUAL_EXCEDIDO) >= 0) {
+    private StatusOrcamentoMensal definirStatus(
+            BigDecimal consumido,
+            BigDecimal limite
+    ) {
+        if (consumido.compareTo(limite) >= 0) {
             return StatusOrcamentoMensal.EXCEDIDO;
         }
-        if (percentual.compareTo(PERCENTUAL_ALERTA) >= 0) {
+        if (atingiuFaixaDeAlerta(consumido, limite)) {
             return StatusOrcamentoMensal.ALERTA;
         }
         return StatusOrcamentoMensal.DENTRO_DO_LIMITE;
+    }
+
+    private boolean atingiuFaixaDeAlerta(
+            BigDecimal consumido,
+            BigDecimal limite
+    ) {
+        // Arredondar o percentual antes de comparar anteciparia o alerta.
+        return consumido.multiply(PERCENTUAL_EXCEDIDO)
+                .compareTo(limite.multiply(PERCENTUAL_ALERTA)) >= 0;
     }
 
     private void validarCategoria(CategoriaFinanceira categoria) {
@@ -314,5 +435,26 @@ public class OrcamentoMensalService {
     private String formatarCategoria(CategoriaFinanceira categoria) {
         String texto = categoria.name().toLowerCase().replace('_', ' ');
         return Character.toUpperCase(texto.charAt(0)) + texto.substring(1);
+    }
+
+    private ChaveConsumo chave(OrcamentoMensal orcamento) {
+        return new ChaveConsumo(
+                orcamento.getUsuario().getId(),
+                orcamento.getCategoria()
+        );
+    }
+
+    private BigDecimal consumoOuZero(
+            Map<ChaveConsumo, BigDecimal> consumos,
+            OrcamentoMensal orcamento
+    ) {
+        return consumos.getOrDefault(chave(orcamento), BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private record ChaveConsumo(
+            Long usuarioId,
+            CategoriaFinanceira categoria
+    ) {
     }
 }

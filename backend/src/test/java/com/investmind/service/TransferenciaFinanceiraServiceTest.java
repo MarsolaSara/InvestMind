@@ -16,6 +16,8 @@ import com.investmind.repository.TransferenciaFinanceiraRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -183,6 +185,46 @@ class TransferenciaFinanceiraServiceTest {
         verify(transferenciaRepository, never()).save(any());
     }
 
+    @ParameterizedTest
+    @EnumSource(DesvioLancamento.class)
+    void deveImpedirEstornoComDuasPernasDivergentes(DesvioLancamento desvio) {
+        TransferenciaFinanceira transferencia = criarTransferencia(30L);
+        LancamentoFinanceiro saida = criarLancamento(transferencia, origem);
+        LancamentoFinanceiro entrada = criarLancamento(transferencia, destino);
+
+        switch (desvio) {
+            case TIPO -> entrada.setTipo(TipoLancamento.DESPESA);
+            case CONTA -> entrada.setConta(origem);
+            case VALOR -> entrada.setValor(new BigDecimal("299.99"));
+            case STATUS -> entrada.setStatus(StatusLancamento.PENDENTE);
+            case ORIGEM -> entrada.setOrigem(OrigemLancamento.MANUAL);
+            case TITULAR -> {
+                Usuario outro = new Usuario();
+                outro.setId(2L);
+                entrada.setUsuario(outro);
+            }
+            case DATA -> entrada.setDataLancamento(LocalDate.of(2026, 1, 11));
+            case DUPLICADO -> entrada.setTipo(TipoLancamento.TRANSFERENCIA_SAIDA);
+        }
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(transferenciaRepository.findByIdAndUsuarioId(30L, 1L))
+                .thenReturn(Optional.of(transferencia));
+        when(lancamentoRepository.findByTransferenciaIdAndStatusNot(
+                30L, StatusLancamento.CANCELADO
+        )).thenReturn(List.of(saida, entrada));
+
+        assertThrows(TransferenciaInconsistenteException.class,
+                () -> service.cancelar("sara@email.com", 30L));
+
+        assertEquals(StatusTransferencia.EFETIVADA, transferencia.getStatus());
+        assertEquals(StatusLancamento.EFETIVADO, saida.getStatus());
+        verify(lancamentoRepository, never()).saveAll(any());
+        verify(transferenciaRepository, never()).save(any());
+        verifyNoInteractions(contaService);
+    }
+
     private ContaFinanceira criarConta(Long id, String nome) {
         ContaFinanceira conta = new ContaFinanceira();
         ReflectionTestUtils.setField(conta, "id", id);
@@ -223,9 +265,20 @@ class TransferenciaFinanceiraServiceTest {
     ) {
         LancamentoFinanceiro lancamento = new LancamentoFinanceiro();
         lancamento.setTransferencia(transferencia);
+        lancamento.setUsuario(usuario);
         lancamento.setConta(conta);
+        lancamento.setTipo(conta == origem
+                ? TipoLancamento.TRANSFERENCIA_SAIDA
+                : TipoLancamento.TRANSFERENCIA_ENTRADA);
         lancamento.setStatus(StatusLancamento.EFETIVADO);
+        lancamento.setOrigem(OrigemLancamento.TRANSFERENCIA);
+        lancamento.setValor(transferencia.getValor());
+        lancamento.setDataLancamento(transferencia.getDataTransferencia());
         return lancamento;
+    }
+
+    private enum DesvioLancamento {
+        TIPO, CONTA, VALOR, STATUS, ORIGEM, TITULAR, DATA, DUPLICADO
     }
 
     private LancamentoFinanceiro encontrarPorTipo(

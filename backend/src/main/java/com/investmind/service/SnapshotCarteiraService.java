@@ -6,6 +6,8 @@ import com.investmind.entity.SnapshotCarteira;
 import com.investmind.entity.Usuario;
 import com.investmind.repository.SnapshotCarteiraRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -86,6 +88,20 @@ public class SnapshotCarteiraService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public Slice<EvolucaoCarteiraDTO> buscarEvolucao(
+            String email,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        return snapshotRepository
+                .findByUsuarioIdOrderByDataSnapshotAscIdAsc(
+                        usuario.getId(),
+                        pageable
+                )
+                .map(this::converter);
+    }
+
     public List<EvolucaoCarteiraDTO> buscarEvolucaoPeriodo(
             String email,
             LocalDate inicio,
@@ -111,6 +127,33 @@ public class SnapshotCarteiraService {
                 .stream()
                 .map(this::converter)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<EvolucaoCarteiraDTO> buscarEvolucaoPeriodo(
+            String email,
+            LocalDate inicio,
+            LocalDate fim,
+            Pageable pageable
+    ) {
+        validarPeriodo(inicio, fim);
+        Usuario usuario = buscarUsuario(email);
+        return snapshotRepository
+                .findByUsuarioIdAndDataSnapshotBetweenOrderByDataSnapshotAscIdAsc(
+                        usuario.getId(),
+                        inicio,
+                        fim,
+                        pageable
+                )
+                .map(this::converter);
+    }
+
+    private void validarPeriodo(LocalDate inicio, LocalDate fim) {
+        if (inicio.isAfter(fim)) {
+            throw new IllegalArgumentException(
+                    "A data inicial não pode ser posterior à data final"
+            );
+        }
     }
 
     private Usuario buscarUsuario(

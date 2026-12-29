@@ -3,11 +3,11 @@ package com.investmind.service;
 import com.investmind.dto.CarteiraResumoDTO;
 import com.investmind.entity.ContaFinanceira;
 import com.investmind.entity.Investimento;
-import com.investmind.entity.Movimentacao;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.StatusFaturaCartao;
 import com.investmind.enums.StatusParcelaCartao;
 import com.investmind.enums.TipoAtivo;
+import com.investmind.exception.BrapiNaoAutorizadoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
 import com.investmind.repository.ContaFinanceiraRepository;
@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -89,8 +91,6 @@ class CarteiraServiceTest {
                 "2.00000000",
                 "100.0000"
         );
-        Movimentacao venda = new Movimentacao();
-        venda.setLucroRealizado(new BigDecimal("30.0000"));
         BrapiCotacaoDataDTO cotacao = new BrapiCotacaoDataDTO();
         cotacao.setRegularMarketPrice(new BigDecimal("12.0000"));
 
@@ -100,15 +100,14 @@ class CarteiraServiceTest {
                 .thenReturn(List.of(acao, rendaFixa));
         when(brapiClient.buscarCotacoes(List.of("PETR4")))
                 .thenReturn(Map.of("PETR4", cotacao));
-        when(movimentacaoRepository.findByInvestimentoUsuarioId(1L))
-                .thenReturn(List.of(venda));
+        when(movimentacaoRepository.somarLucroRealizadoPorUsuario(1L))
+                .thenReturn(new BigDecimal("30.0000"));
         when(contaRepository
                 .findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(1L))
                 .thenReturn(List.of(contaNegativa, contaPositiva));
-        when(contaService.calcularSaldoAtual(contaPositiva))
-                .thenReturn(new BigDecimal("1000.00"));
-        when(contaService.calcularSaldoAtual(contaNegativa))
-                .thenReturn(new BigDecimal("-100.00"));
+        when(contaService.calcularSaldoTotalAtual(
+                List.of(contaNegativa, contaPositiva)
+        )).thenReturn(new BigDecimal("900.00"));
         when(parcelaRepository.somarDividaPatrimonialDoUsuario(
                 1L,
                 StatusParcelaCartao.PENDENTE,
@@ -129,6 +128,7 @@ class CarteiraServiceTest {
         assertEquals(new BigDecimal("30.00"), resumo.getLucroRealizado());
         assertEquals(new BigDecimal("20.00"), resumo.getLucroNaoRealizado());
         assertEquals(new BigDecimal("16.67"), resumo.getRentabilidadePercentual());
+        assertTrue(resumo.isRentabilidadeCalculavel());
         assertEquals(2, resumo.getQuantidadeAtivos());
     }
 
@@ -141,12 +141,10 @@ class CarteiraServiceTest {
         when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
                 .thenReturn(List.of());
         when(brapiClient.buscarCotacoes(List.of())).thenReturn(Map.of());
-        when(movimentacaoRepository.findByInvestimentoUsuarioId(1L))
-                .thenReturn(List.of());
         when(contaRepository
                 .findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(1L))
                 .thenReturn(List.of(conta));
-        when(contaService.calcularSaldoAtual(conta))
+        when(contaService.calcularSaldoTotalAtual(List.of(conta)))
                 .thenReturn(new BigDecimal("500.00"));
         when(parcelaRepository.somarDividaPatrimonialDoUsuario(
                 1L,
@@ -166,8 +164,101 @@ class CarteiraServiceTest {
         assertEquals(new BigDecimal("0.00"), resumo.getValorInvestido());
         assertEquals(new BigDecimal("0.00"), resumo.getLucroPrejuizo());
         assertEquals(new BigDecimal("0.00"), resumo.getRentabilidadePercentual());
+        assertFalse(resumo.isRentabilidadeCalculavel());
 
         verify(brapiClient).buscarCotacoes(List.of());
+    }
+
+    @Test
+    void naoConfundeLucroDeVendaIntegralComRentabilidadeZeroCalculada() {
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
+                .thenReturn(List.of());
+        when(contaService.calcularSaldoTotalAtual(List.of()))
+                .thenReturn(new BigDecimal("1002.00"));
+        when(movimentacaoRepository.somarLucroRealizadoPorUsuario(1L))
+                .thenReturn(new BigDecimal("2.00"));
+
+        CarteiraResumoDTO resumo = service.calcularResumo("sara@email.com");
+
+        assertEquals(new BigDecimal("2.00"), resumo.getLucroRealizado());
+        assertEquals(new BigDecimal("2.00"), resumo.getLucroPrejuizo());
+        assertEquals(new BigDecimal("0.00"), resumo.getValorInvestido());
+        assertEquals(new BigDecimal("0.00"), resumo.getRentabilidadePercentual());
+        assertFalse(resumo.isRentabilidadeCalculavel());
+    }
+
+    @Test
+    void custoAbertoMenorQueUmCentavoContinuaSendoDenominadorPositivo() {
+        Investimento minimo = criarInvestimento(
+                "TESTE", TipoAtivo.RENDA_FIXA, "0.00000001", "1.0000"
+        );
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
+                .thenReturn(List.of(minimo));
+        when(contaService.calcularSaldoTotalAtual(List.of()))
+                .thenReturn(BigDecimal.ZERO);
+
+        CarteiraResumoDTO resumo = service.calcularResumo("sara@email.com");
+
+        assertEquals(new BigDecimal("0.00"), resumo.getValorInvestido());
+        assertTrue(resumo.isRentabilidadeCalculavel());
+        assertEquals(new BigDecimal("0.00"), resumo.getRentabilidadePercentual());
+    }
+
+    @Test
+    void deveUsarPrecoMedioQuandoCotacaoB3EstaIndisponivel() {
+        Investimento acao = criarInvestimento(
+                "PETR4",
+                TipoAtivo.ACAO,
+                "10.00000000",
+                "10.0000"
+        );
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
+                .thenReturn(List.of(acao));
+        when(brapiClient.buscarCotacoes(List.of("PETR4")))
+                .thenThrow(new BrapiNaoAutorizadoException());
+        when(contaRepository
+                .findByUsuarioIdAndAtivaTrueAndIncluirPatrimonioTrueOrderByNomeAsc(1L))
+                .thenReturn(List.of());
+        when(contaService.calcularSaldoTotalAtual(List.of()))
+                .thenReturn(BigDecimal.ZERO);
+
+        CarteiraResumoDTO resumo = service.calcularResumo("sara@email.com");
+
+        assertEquals(new BigDecimal("100.00"), resumo.getValorAtualInvestimentos());
+        assertEquals(new BigDecimal("100.00"), resumo.getValorInvestido());
+        assertEquals(new BigDecimal("0.00"), resumo.getLucroNaoRealizado());
+    }
+
+    @Test
+    void resultadoDaCarteiraSomaComponentesJaExibidosEmCentavos() {
+        Investimento acao = criarInvestimento(
+                "PETR4", TipoAtivo.ACAO, "1.00000000", "1.0000"
+        );
+        BrapiCotacaoDataDTO cotacao = new BrapiCotacaoDataDTO();
+        cotacao.setRegularMarketPrice(new BigDecimal("1.0050"));
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
+                .thenReturn(List.of(acao));
+        when(brapiClient.buscarCotacoes(List.of("PETR4")))
+                .thenReturn(Map.of("PETR4", cotacao));
+        when(contaService.calcularSaldoTotalAtual(List.of()))
+                .thenReturn(BigDecimal.ZERO);
+        when(movimentacaoRepository.somarLucroRealizadoPorUsuario(1L))
+                .thenReturn(new BigDecimal("-0.01"));
+
+        CarteiraResumoDTO resumo = service.calcularResumo("sara@email.com");
+
+        assertEquals(new BigDecimal("0.01"), resumo.getLucroNaoRealizado());
+        assertEquals(new BigDecimal("-0.01"), resumo.getLucroRealizado());
+        assertEquals(new BigDecimal("0.00"), resumo.getLucroPrejuizo());
+        assertEquals(new BigDecimal("0.00"), resumo.getRentabilidadePercentual());
     }
 
     private ContaFinanceira criarConta(String nome) {

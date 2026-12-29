@@ -1,8 +1,10 @@
 package com.investmind.scheduler;
 
 import com.investmind.service.OrcamentoMensalService;
+import com.investmind.service.ResultadoLoteProcessamento;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +19,9 @@ public class OrcamentoMensalScheduler {
 
     private final OrcamentoMensalService orcamentoService;
 
+    @Value("${app.scheduling.batch-size:50}")
+    private int tamanhoLote = 50;
+
     public OrcamentoMensalScheduler(
             OrcamentoMensalService orcamentoService
     ) {
@@ -30,9 +35,24 @@ public class OrcamentoMensalScheduler {
     public void avaliarOrcamentosAtuais() {
         YearMonth competencia = YearMonth.now();
         try {
-            int totalAvaliado = orcamentoService.avaliarCompetencia(
-                    competencia
-            );
+            int limite = Math.max(1, tamanhoLote);
+            int totalAvaliado = 0;
+            long ultimoId = 0L;
+
+            while (true) {
+                ResultadoLoteProcessamento resultado = orcamentoService
+                        .avaliarLoteCompetencia(
+                                competencia,
+                                ultimoId,
+                                limite
+                        );
+                totalAvaliado += resultado.resultados();
+                ultimoId = resultado.ultimoId();
+                if (resultado.itensProcessados() < limite) {
+                    break;
+                }
+            }
+
             LOGGER.atInfo()
                     .addKeyValue("event", "budgets_job_completed")
                     .addKeyValue("reference_month", competencia)

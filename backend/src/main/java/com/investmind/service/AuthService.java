@@ -187,7 +187,7 @@ public class AuthService {
 
         desafio.setUsado(true);
         desafioRepository.save(desafio);
-        String token = jwtService.gerarToken(usuario);
+        String token = jwtService.gerarToken(usuario, ip, userAgent);
         registrarHistorico(
                 usuario,
                 ResultadoLogin.SUCESSO,

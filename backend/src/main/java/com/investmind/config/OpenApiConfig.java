@@ -23,7 +23,7 @@ public class OpenApiConfig {
                 .info(
                         new Info()
                                 .title("InvestMind API")
-                                .version("1.0.0")
+                                .version("1.1.0")
                                 .description(
                                         "API REST para organização financeira "
                                                 + "e gestão de investimentos"

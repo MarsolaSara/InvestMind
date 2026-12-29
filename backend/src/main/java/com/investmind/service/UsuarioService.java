@@ -84,8 +84,8 @@ public class UsuarioService {
             Long id,
             String emailAutenticado
     ) {
+        validarAcessoAoId(id, emailAutenticado);
         Usuario usuario = buscarPorId(id);
-        validarAcesso(usuario, emailAutenticado);
         return converterParaDTO(usuario);
     }
 
@@ -95,10 +95,10 @@ public class UsuarioService {
             UsuarioAtualizacaoDTO dto,
             String emailAutenticado
     ) {
+        validarAcessoAoId(id, emailAutenticado);
         Usuario usuario = usuarioRepository
                 .buscarPorIdParaAtualizacao(id)
                 .orElseThrow(() -> new UsuarioNaoEncontradoException(id));
-        validarAcesso(usuario, emailAutenticado);
         validarAtivo(usuario);
 
         String novoEmail = normalizarEmail(dto.getEmail());
@@ -211,8 +211,8 @@ public class UsuarioService {
                 );
     }
 
-    private void validarAcesso(
-            Usuario usuarioAlvo,
+    private void validarAcessoAoId(
+            Long usuarioAlvoId,
             String emailAutenticado
     ) {
         Usuario usuarioAutenticado = usuarioRepository
@@ -223,12 +223,10 @@ public class UsuarioService {
                         )
                 );
 
-        boolean dono = usuarioAutenticado.getId().equals(usuarioAlvo.getId());
+        boolean dono = usuarioAutenticado.getId().equals(usuarioAlvoId);
         boolean admin = usuarioAutenticado.getRole() == Role.ADMIN;
         if (!dono && !admin) {
-            throw new AccessDeniedException(
-                    "Você não possui permissão para acessar este usuário"
-            );
+            throw new UsuarioNaoEncontradoException(usuarioAlvoId);
         }
     }
 

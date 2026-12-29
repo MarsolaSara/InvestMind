@@ -11,6 +11,7 @@ import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.OrcamentoMensalRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.ConsumoCategoriaUsuarioProjection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +21,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -187,6 +189,83 @@ class OrcamentoMensalServiceTest {
         verifyNoInteractions(parcelaRepository);
     }
 
+    @Test
+    void deveCalcularConsumosDaListaComDuasConsultasAgregadas() {
+        OrcamentoMensal mercado = orcamento(
+                10L,
+                CategoriaFinanceira.MERCADO,
+                "1000.00"
+        );
+        OrcamentoMensal lazer = orcamento(
+                11L,
+                CategoriaFinanceira.LAZER,
+                "500.00"
+        );
+        ConsumoCategoriaUsuarioProjection lancamentos = consumo(
+                CategoriaFinanceira.MERCADO,
+                "300.00"
+        );
+        ConsumoCategoriaUsuarioProjection parcelas = consumo(
+                CategoriaFinanceira.MERCADO,
+                "200.00"
+        );
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(orcamentoRepository
+                .findByUsuarioIdAndAnoAndMesAndAtivoTrueOrderByCategoriaAsc(
+                        1L,
+                        2026,
+                        1
+                )).thenReturn(List.of(mercado, lazer));
+        when(lancamentoRepository.resumirDespesasPorUsuariosECategorias(
+                List.of(1L),
+                TipoLancamento.DESPESA,
+                StatusLancamento.EFETIVADO,
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 1, 31)
+        )).thenReturn(List.of(lancamentos));
+        when(parcelaRepository.resumirPorUsuariosCategoriasEVencimento(
+                List.of(1L),
+                StatusParcelaCartao.CANCELADA,
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 1, 31)
+        )).thenReturn(List.of(parcelas));
+
+        List<OrcamentoMensalResponseDTO> resposta = service.listar(
+                "sara@email.com",
+                2026,
+                1
+        );
+
+        assertEquals(new BigDecimal("500.00"), resposta.get(0).valorConsumido());
+        assertEquals(new BigDecimal("0.00"), resposta.get(1).valorConsumido());
+        verify(lancamentoRepository, times(1))
+                .resumirDespesasPorUsuariosECategorias(
+                        anyCollection(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+        verify(parcelaRepository, times(1))
+                .resumirPorUsuariosCategoriasEVencimento(
+                        anyCollection(),
+                        any(),
+                        any(),
+                        any()
+                );
+        verify(lancamentoRepository, never())
+                .somarPorUsuarioCategoriaTipoEPeriodo(
+                        anyLong(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+    }
+
     private OrcamentoMensalCadastroDTO criarDto(
             CategoriaFinanceira categoria,
             BigDecimal limite
@@ -215,5 +294,32 @@ class OrcamentoMensalServiceTest {
                     ReflectionTestUtils.setField(orcamento, "id", 10L);
                     return orcamento;
                 });
+    }
+
+    private OrcamentoMensal orcamento(
+            Long id,
+            CategoriaFinanceira categoria,
+            String limite
+    ) {
+        OrcamentoMensal orcamento = new OrcamentoMensal();
+        ReflectionTestUtils.setField(orcamento, "id", id);
+        orcamento.setUsuario(usuario);
+        orcamento.setCategoria(categoria);
+        orcamento.setAno(2026);
+        orcamento.setMes(1);
+        orcamento.setValorLimite(new BigDecimal(limite));
+        return orcamento;
+    }
+
+    private ConsumoCategoriaUsuarioProjection consumo(
+            CategoriaFinanceira categoria,
+            String valor
+    ) {
+        ConsumoCategoriaUsuarioProjection consumo =
+                mock(ConsumoCategoriaUsuarioProjection.class);
+        when(consumo.getUsuarioId()).thenReturn(1L);
+        when(consumo.getCategoria()).thenReturn(categoria);
+        when(consumo.getValor()).thenReturn(new BigDecimal(valor));
+        return consumo;
     }
 }

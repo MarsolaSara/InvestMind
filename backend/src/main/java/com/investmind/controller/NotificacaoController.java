@@ -1,5 +1,6 @@
 package com.investmind.controller;
 
+import com.investmind.controller.support.PaginacaoHttp;
 import com.investmind.dto.NotificacaoResponseDTO;
 import com.investmind.service.NotificacaoService;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +25,18 @@ public class NotificacaoController {
     @GetMapping
     public ResponseEntity<List<NotificacaoResponseDTO>>
     listar(
-            Authentication authentication
+            Authentication authentication,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
-
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    notificacaoService.listar(
+                            authentication.getName(),
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 notificacaoService.listar(
                         authentication.getName()
@@ -37,9 +47,18 @@ public class NotificacaoController {
     @GetMapping("/nao-lidas")
     public ResponseEntity<List<NotificacaoResponseDTO>>
     listarNaoLidas(
-            Authentication authentication
+            Authentication authentication,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
-
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    notificacaoService.listarNaoLidas(
+                            authentication.getName(),
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 notificacaoService.listarNaoLidas(
                         authentication.getName()
@@ -57,6 +76,14 @@ public class NotificacaoController {
                         authentication.getName()
                 )
         );
+    }
+
+    @PatchMapping("/nao-lidas/lida")
+    public ResponseEntity<Void> marcarTodasComoLidas(
+            Authentication authentication
+    ) {
+        notificacaoService.marcarTodasComoLidas(authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/lida")

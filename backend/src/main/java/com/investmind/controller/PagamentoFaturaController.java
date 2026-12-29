@@ -1,5 +1,6 @@
 package com.investmind.controller;
 
+import com.investmind.controller.support.PaginacaoHttp;
 import com.investmind.dto.PagamentoFaturaResponseDTO;
 import com.investmind.service.PagamentoFaturaService;
 import org.springframework.http.ResponseEntity;
@@ -22,8 +23,18 @@ public class PagamentoFaturaController {
 
     @GetMapping
     public ResponseEntity<List<PagamentoFaturaResponseDTO>> listar(
-            Authentication authentication
+            Authentication authentication,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    pagamentoService.listar(
+                            authentication.getName(),
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 pagamentoService.listar(authentication.getName())
         );

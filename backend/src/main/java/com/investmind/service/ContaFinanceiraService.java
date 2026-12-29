@@ -9,19 +9,24 @@ import com.investmind.enums.StatusLancamento;
 import com.investmind.enums.TipoLancamento;
 import com.investmind.enums.TipoNotificacao;
 import com.investmind.exception.ContaFinanceiraJaExisteException;
+import com.investmind.exception.ContaFinanceiraComSaldoException;
 import com.investmind.exception.ContaFinanceiraNaoEncontradaException;
 import com.investmind.exception.DataLancamentoInvalidaException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.ContaFinanceiraRepository;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.SaldoContaProjection;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class ContaFinanceiraService {
@@ -33,6 +38,16 @@ public class ContaFinanceiraService {
     );
 
     private static final List<TipoLancamento> TIPOS_DEBITO = List.of(
+            TipoLancamento.DESPESA,
+            TipoLancamento.TRANSFERENCIA_SAIDA,
+            TipoLancamento.INVESTIMENTO,
+            TipoLancamento.PAGAMENTO_FATURA
+    );
+
+    private static final List<TipoLancamento> TIPOS_SALDO = List.of(
+            TipoLancamento.RECEITA,
+            TipoLancamento.TRANSFERENCIA_ENTRADA,
+            TipoLancamento.RESGATE,
             TipoLancamento.DESPESA,
             TipoLancamento.TRANSFERENCIA_SAIDA,
             TipoLancamento.INVESTIMENTO,
@@ -94,11 +109,12 @@ public class ContaFinanceiraService {
     public List<ContaFinanceiraResponseDTO> listar(String email) {
         Usuario usuario = buscarUsuario(email);
         LocalDate hoje = LocalDate.now();
+        List<ContaFinanceira> contas = contaRepository
+                .findByUsuarioIdAndAtivaTrueOrderByNomeAsc(usuario.getId());
+        Map<Long, BigDecimal> saldos = calcularSaldos(contas, hoje);
 
-        return contaRepository
-                .findByUsuarioIdAndAtivaTrueOrderByNomeAsc(usuario.getId())
-                .stream()
-                .map(conta -> converter(conta, calcularSaldo(conta, hoje)))
+        return contas.stream()
+                .map(conta -> converter(conta, saldos.get(conta.getId())))
                 .toList();
     }
 
@@ -149,6 +165,11 @@ public class ContaFinanceiraService {
         Usuario usuario = buscarUsuario(email);
         ContaFinanceira conta = buscarContaDoUsuario(usuario.getId(), id);
 
+        BigDecimal saldoAtual = calcularSaldoAtual(conta);
+        if (saldoAtual.compareTo(BigDecimal.ZERO) != 0) {
+            throw new ContaFinanceiraComSaldoException(saldoAtual);
+        }
+
         conta.desativar();
         contaRepository.save(conta);
     }
@@ -163,32 +184,63 @@ public class ContaFinanceiraService {
             ContaFinanceira conta,
             LocalDate ate
     ) {
-        if (ate.isBefore(conta.getDataSaldoInicial())) {
-            throw new DataLancamentoInvalidaException();
+        return calcularSaldos(List.of(conta), ate).get(conta.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal calcularSaldoTotalAtual(List<ContaFinanceira> contas) {
+        return calcularSaldos(contas, LocalDate.now())
+                .values()
+                .stream()
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Map<Long, BigDecimal> calcularSaldos(
+            List<ContaFinanceira> contas,
+            LocalDate ate
+    ) {
+        if (contas.isEmpty()) {
+            return Collections.emptyMap();
         }
 
-        BigDecimal creditos = lancamentoRepository
-                .somarPorContaETiposNoPeriodo(
-                        conta.getId(),
+        contas.stream()
+                .filter(conta -> ate.isBefore(conta.getDataSaldoInicial()))
+                .findFirst()
+                .ifPresent(conta -> {
+                    throw new DataLancamentoInvalidaException();
+                });
+
+        List<Long> ids = contas.stream()
+                .map(ContaFinanceira::getId)
+                .toList();
+        Map<Long, BigDecimal> movimentacoes = new HashMap<>();
+
+        for (SaldoContaProjection resumo
+                : lancamentoRepository.resumirSaldosPorContas(
+                        ids,
                         StatusLancamento.EFETIVADO,
                         TIPOS_CREDITO,
-                        conta.getDataSaldoInicial(),
+                        TIPOS_SALDO,
                         ate
-                );
+                )) {
+            movimentacoes.put(
+                    resumo.getContaId(),
+                    valorOuZero(resumo.getSaldoMovimentacoes())
+            );
+        }
 
-        BigDecimal debitos = lancamentoRepository
-                .somarPorContaETiposNoPeriodo(
-                        conta.getId(),
-                        StatusLancamento.EFETIVADO,
-                        TIPOS_DEBITO,
-                        conta.getDataSaldoInicial(),
-                        ate
-                );
-
-        return conta.getSaldoInicial()
-                .add(valorOuZero(creditos))
-                .subtract(valorOuZero(debitos))
-                .setScale(2, RoundingMode.HALF_UP);
+        Map<Long, BigDecimal> saldos = new HashMap<>();
+        for (ContaFinanceira conta : contas) {
+            BigDecimal saldo = conta.getSaldoInicial()
+                    .add(movimentacoes.getOrDefault(
+                            conta.getId(),
+                            BigDecimal.ZERO
+                    ))
+                    .setScale(2, RoundingMode.HALF_UP);
+            saldos.put(conta.getId(), saldo);
+        }
+        return saldos;
     }
 
     public void validarDataLancamento(

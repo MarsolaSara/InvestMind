@@ -1,201 +1,91 @@
 # InvestMind
 
-[![Backend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml)
-[![Frontend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml)
+[![Backend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/backend-ci.yml) [![Frontend CI](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/MarsolaSara/InvestMind/actions/workflows/frontend-ci.yml)
 
-Plataforma de organização financeira e investimentos. O backend V1 reúne identidade segura, ledger financeiro, cartões, orçamentos, investimentos e visão consolidada de patrimônio em uma API REST.
+**Finanças pessoais e investimentos em uma aplicação web completa.** O InvestMind reúne contas, lançamentos, cartões, metas, carteira e relatórios em uma interface responsiva. A API Java 21 persiste dados no Oracle, com migrations Flyway; o frontend React/TypeScript roda atrás de Nginx no Docker Compose.
 
-> O backend Java V1 está congelado na tag `backend-v1.0.0`. O frontend React já possui o fluxo público de autenticação e evolui separadamente.
+> **Gestão, não corretagem.** Compras e vendas de investimentos são registros informados pelo usuário; nenhuma ordem é enviada à bolsa. Cotações e séries vêm da brapi quando disponíveis. Sem série confirmada, a interface distingue cotação pontual e preços das operações, sem fabricar histórico.
 
-## Funcionalidades
+## Veja a aplicação
 
-- cadastro, confirmação de e-mail, login com 2FA obrigatório e JWT revogável;
-- recuperação/troca de senha, bloqueio de tentativas e exclusão lógica;
-- contas, receitas, despesas, transferências e recorrências;
-- cartões, compras parceladas, faturas e pagamentos;
-- orçamentos mensais, metas, notificações e dashboard;
-- investimentos integrados ao saldo da conta e patrimônio global;
-- OpenAPI/Swagger, Actuator, Prometheus e logs JSON correlacionados;
-- migrations Flyway, testes H2/Oracle, Docker Compose e CI;
-- frontend responsivo com cadastro, confirmação, login, 2FA e recuperação de senha.
+Capturas da aplicação **real** em ambiente Docker isolado, com conta e movimentações sintéticas, em 28–29/12/2026. O gráfico PETR4 foi renderizado somente após a API entregar uma série válida de 59 pontos; disponibilidade e preços da fonte externa variam.
 
-O escopo funcional completo e os itens que não pertencem à V1 estão em [`docs/ESCOPO_V1.md`](docs/ESCOPO_V1.md).
+| Dashboard · 1366 px | Carteira · 1366 px | Ação · 390 px |
+| :---: | :---: | :---: |
+| <img src="docs/images/investmind-dashboard-desktop.png" alt="Dashboard real com contas, fluxo e movimentações sintéticas" width="340"> | <img src="docs/images/investmind-carteira-desktop.png" alt="Carteira real com posição PETR4 da conta sintética" width="340"> | <img src="docs/images/investmind-acao-mobile.png" alt="Detalhe móvel da ação PETR4 com histórico de mercado confirmado" width="180"> |
 
-## Stack
+[Dashboard móvel](docs/images/investmind-dashboard-mobile.png) · [Carteira móvel](docs/images/investmind-carteira-mobile.png) · [Ação desktop](docs/images/investmind-acao-desktop.png). As telas foram conferidas em **390 px e 1366 px**, sem rolagem horizontal nos três percursos.
 
-- Java 21, Spring Boot 4, Spring Security e Spring Data JPA;
-- Oracle Free 23 e Flyway;
-- JUnit, Mockito e H2 para a suíte rápida;
-- Mailpit para e-mails locais;
-- Docker, Docker Compose e GitHub Actions;
-- React 19, TypeScript, Vite e Node.js 24 LTS no frontend.
+## O que foi construído
 
-## Início rápido com Docker
+- **Identidade e segurança:** cadastro com confirmação por e-mail, login com 2FA, JWT vinculado a sessão revogável, recuperação de senha, limites por IP, histórico de login e exportação pessoal. Falha de entrega de código retorna `503` e desfaz o cadastro; a interface só avança após `201` com JSON e usuário correspondente.
+- **Finanças:** contas e saldos derivados das operações; receitas, despesas, transferências, recorrências, cartões, faturas, orçamentos, metas, notificações, dashboard e relatórios mensais/CSV. Listas grandes usam paginação sem inventar totais.
+- **Investimentos:** registros manuais de posição e operações com chave de idempotência; saldos de contas atualizados atomicamente; carteira, rentabilidade, distribuição e detalhe do ativo. O gráfico valida ticker, período e preços e apresenta fallback contábil com rótulo próprio quando a série externa falha.
+- **InvestMind AI:** insights e perguntas **determinísticos locais** com consentimento revogável. O modo generativo externo está desabilitado por padrão e marcado como trabalho em andamento para produção; não há aconselhamento financeiro individual.
 
-### Pré-requisitos
+```mermaid
+flowchart LR
+    Browser[React + TypeScript] --> Nginx[Nginx: SPA e proxy /api]
+    Nginx --> API[Spring Boot · Java 21]
+    API --> DB[(Oracle · Flyway V1–V17)]
+    API --> SMTP[Mailpit local ou SMTP configurado]
+    API --> BRAPI[brapi: cotações e histórico]
+```
 
-- Docker Desktop com Docker Compose;
-- portas livres: `8080`, `1522`, `1025` e `8025`.
+**Stack:** Spring Boot 4, Spring Security, JPA/Hibernate, Oracle Free 23, Flyway, React 19, Vite 8, TypeScript, Nginx, Mailpit, Docker Compose, JUnit/Mockito/H2, Vitest e Testing Library.
 
-Crie o arquivo local de configuração:
+## Rodar localmente
+
+Pré-requisitos: Docker Desktop com Compose e portas `5173`, `8080`, `1522` e `8025` livres. Por padrão, os serviços publicados ficam vinculados a `127.0.0.1`.
 
 ```bash
 cp .env.example .env
+# Windows PowerShell: Copy-Item .env.example .env
 ```
 
-No Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Altere pelo menos `ORACLE_PASSWORD`, `DB_PASSWORD` e `JWT_SECRET`. O segredo JWT deve ter no mínimo 32 bytes. Depois inicie toda a solução:
+No `.env` **local e ignorado pelo Git**, substitua `ORACLE_PASSWORD`, `DB_PASSWORD` e `JWT_SECRET` (segredo aleatório com pelo menos 32 bytes). Sem `SMTP_*` externos, o backend Docker usa Mailpit. Em seguida:
 
 ```bash
 docker compose up --build -d
 docker compose ps
 ```
 
-Na primeira inicialização, o Oracle pode levar alguns minutos. A aplicação só inicia depois que Oracle e Mailpit estiverem saudáveis.
-
-| Serviço | Endereço |
+| Serviço | Endereço local |
 | --- | --- |
-| API | <http://localhost:8080> |
-| Swagger UI | <http://localhost:8080/swagger-ui.html> |
-| OpenAPI JSON | <http://localhost:8080/v3/api-docs> |
-| Health | <http://localhost:8080/actuator/health> |
-| Mailpit | <http://localhost:8025> |
-| Oracle | `localhost:1522/FREEPDB1` |
+| Interface | <http://localhost:5173> |
+| API e health | <http://localhost:8080/actuator/health> |
+| Mailpit (códigos de teste) | <http://localhost:8025> |
+| Swagger local, se habilitado | <http://localhost:8080/swagger-ui.html> |
 
-Para acompanhar a aplicação:
+O Oracle pode demorar na primeira inicialização. O Nginx serve a SPA e encaminha `/api` ao backend no mesmo domínio. **Não use `docker compose down -v` em uma instalação com dados que deseja preservar.**
 
-```bash
-docker compose logs -f backend
-```
+### Percurso de demonstração
 
-Para encerrar sem apagar os dados:
+1. Abra a interface, crie uma conta **sintética** e confirme o código recebido no Mailpit. O código expira; use **Reenviar código** se necessário.
+2. Entre com senha, consulte o novo código 2FA no Mailpit e conclua o login. Registre duas contas, uma receita, uma despesa e uma transferência; confira os saldos e o dashboard.
+3. Registre um investimento com preço informado, confira a carteira e abra o detalhe. O histórico de ação requer resposta válida da brapi; sem ela, o app mostra indisponibilidade ou fallback identificado, não uma curva inventada.
+4. Encerre a sessão pelo perfil. A exportação de dados e os controles de sessões também ficam no perfil.
 
-```bash
-docker compose down
-```
+Para desenvolver fora do Docker: Java 21 para `cd backend && ./mvnw spring-boot:run` (no Windows, `mvnw.cmd`); Node.js **24.15.0+** para `cd frontend && npm ci && npm run dev`. O Spring não lê `.env` automaticamente nesse modo: exporte as variáveis antes de iniciar. Veja [frontend/README.md](frontend/README.md) e [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Use `docker compose down -v` somente quando quiser remover também os volumes locais.
+## Validação desta revisão
 
-## Desenvolvimento local do backend
+| Verificação | Resultado no ambiente local isolado |
+| --- | --- |
+| `cd backend && ./mvnw verify` em Java 21, testes Oracle opt-in desligados | **299 testes, 0 falhas/erros; 7 ignorados** (incluindo opt-in) |
+| `cd frontend && npm run check` em Node 24.15.0, imagem limpa | **250 testes em 21 arquivos**, lint e build aprovados |
+| `npm audit` / `npm audit --omit=dev` | **0 vulnerabilidades** em ambas após atualização compatível |
+| Docker Compose principal | Backend e frontend reconstruídos e saudáveis; Flyway validou **V1–V17** sem alterar as migrations |
+| Ensaio de identidade | SMTP indisponível: `503` e rollback; nova tentativa com Mailpit: `201`; confirmação, 2FA e acesso no navegador |
+| Ensaio financeiro | Receita, despesa, transferência, compra e venda; operações idempotentes não duplicaram registros; outro usuário recebeu `404` ao acessar dados alheios |
+| Gráfico e responsividade | PETR4: série válida de 59 pontos no ensaio; dashboard, carteira e ação conferidos em 390/1366 px |
 
-Suba apenas a infraestrutura:
+Os testes Oracle opt-in exigem **schema descartável separado**; nunca execute essas suítes no schema com dados. Com `BRAPI_TOKEN` vazio, a brapi pode restringir ativos, séries e quantidade de consultas. O SMTP externo **não** foi ensaiado: só Mailpit e falha controlada foram exercitados. Os serviços principais não foram usados para enviar e-mail ou criar dados de demonstração.
 
-```bash
-docker compose up -d oracle mailpit
-```
+## Limites e documentação
 
-O Spring não carrega `.env` automaticamente. Exporte as variáveis antes de executar a aplicação.
+Não há URL pública. Colocar o sistema na internet exige autorização e preparação adicional: HTTPS, segredos rotacionados, banco e Mailpit privados, backup/restauração e controles administrativos. Open Finance, movimentação bancária real e execução de ordens estão fora do escopo. O modo de IA generativa não está ativo por padrão.
 
-Linux/macOS:
+[API](docs/API.md) · [Arquitetura](docs/ARQUITETURA_BACKEND.md) · [Escopo](docs/ESCOPO_V1.md) · [Deploy e cuidados operacionais](docs/DEPLOY.md) · [Privacidade e retenção](docs/PRIVACIDADE_RETENCAO.md)
 
-```bash
-cd backend
-set -a
-source ../.env
-set +a
-./mvnw spring-boot:run
-```
-
-Windows PowerShell:
-
-```powershell
-Set-Location backend
-Get-Content ..\.env | ForEach-Object {
-    if ($_ -and -not $_.StartsWith('#')) {
-        $parts = $_ -split '=', 2
-        if ($parts.Count -eq 2) {
-            Set-Item -Path "Env:$($parts[0])" -Value $parts[1]
-        }
-    }
-}
-.\mvnw.cmd spring-boot:run
-```
-
-O schema usado é `INVESTMIND_V2`. O Flyway aplica as migrations e o Hibernate apenas valida o mapeamento (`ddl-auto=validate`).
-
-## Desenvolvimento local do frontend
-
-Com Node.js 24 LTS:
-
-```bash
-cd frontend
-cp .env.example .env.local
-npm ci
-npm run dev
-```
-
-No Windows, use `Copy-Item .env.example .env.local`. A interface fica em <http://localhost:5173> e usa `VITE_API_URL` para localizar o backend. Consulte [`frontend/README.md`](frontend/README.md) para os scripts e o estado do marco atual.
-
-## Testes
-
-Suíte rápida, com H2 em modo de compatibilidade Oracle:
-
-```bash
-cd backend
-./mvnw test
-```
-
-No Windows, use `.\mvnw.cmd test`.
-
-Validação opcional das migrations e dos mapeamentos no Oracle real, após carregar o `.env`:
-
-```bash
-RUN_ORACLE_TESTS=true ./mvnw -Dtest=OracleMigrationApplicationTests test
-```
-
-Empacotamento reproduzível:
-
-```bash
-./mvnw clean verify
-```
-
-Validação do frontend:
-
-```bash
-cd frontend
-npm run check
-```
-
-## Segurança e operação
-
-- Todas as rotas de negócio exigem `Authorization: Bearer <token>`.
-- Cadastro, autenticação, confirmação e recuperação são públicos.
-- O frontend mantém o JWT somente na sessão da aba e respeita a expiração declarada; a API continua responsável por validar assinatura e revogação.
-- `health` e `info` são públicos; demais endpoints Actuator exigem `ADMIN`.
-- Cada resposta recebe `X-Request-ID`; um identificador válido enviado pelo cliente é preservado.
-- Logs de console são JSON no formato Logstash e não devem conter credenciais.
-- E-mails locais são capturados pelo Mailpit e não são entregues externamente.
-
-Consulte o fluxo de autenticação e o catálogo de recursos em [`docs/API.md`](docs/API.md), e a arquitetura/decisões operacionais em [`docs/ARQUITETURA_BACKEND.md`](docs/ARQUITETURA_BACKEND.md).
-
-## Estrutura
-
-```text
-InvestMind/
-├── .github/workflows/     CI do backend e do frontend
-├── backend/               API Spring Boot e Dockerfile
-├── docs/                  escopo e documentação técnica
-├── frontend/              aplicação React e TypeScript
-├── compose.yaml           backend, Oracle e Mailpit
-└── .env.example           contrato de configuração local
-```
-
-## Variáveis principais
-
-| Variável | Obrigatória | Finalidade |
-| --- | --- | --- |
-| `ORACLE_PASSWORD` | Compose | senha administrativa do Oracle local |
-| `DB_PASSWORD` | sim | senha do schema `INVESTMIND_V2` |
-| `JWT_SECRET` | sim | assinatura JWT, mínimo de 32 bytes |
-| `DB_URL` | execução local | conexão Oracle pela porta `1522` |
-| `CORS_ALLOWED_ORIGINS` | não | origens do frontend, separadas por vírgula |
-| `BRAPI_TOKEN` | não | token para cotações da brapi |
-| `OPENAPI_ENABLED` | não | habilita documentação interativa |
-| `LOG_FORMAT` | não | formato estruturado de console; padrão `logstash` |
-
-Nunca versione o arquivo `.env` nem credenciais reais.
+Desenvolvido por **Sara Marsola**.

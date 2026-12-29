@@ -10,10 +10,12 @@ import com.investmind.service.OrcamentoMensalService;
 import com.investmind.service.RecorrenciaFinanceiraService;
 import com.investmind.service.RegraCarteiraService;
 import com.investmind.service.SnapshotCarteiraService;
+import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -21,9 +23,12 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,7 +63,7 @@ class SchedulerResilienceTest {
         Usuario primeiro = usuario(1L, true);
         Usuario segundo = usuario(2L, true);
         Usuario inativo = usuario(3L, false);
-        when(usuarioRepository.findAll()).thenReturn(
+        when(usuarioRepository.buscarAtivosAposId(eq(0L), any(Pageable.class))).thenReturn(
                 List.of(primeiro, segundo, inativo)
         );
         doThrow(new IllegalStateException("falha simulada"))
@@ -80,7 +85,7 @@ class SchedulerResilienceTest {
     void snapshotDeveContinuarAposFalhaDeUmUsuario() {
         Usuario primeiro = usuario(1L, true);
         Usuario segundo = usuario(2L, true);
-        when(usuarioRepository.findAll()).thenReturn(
+        when(usuarioRepository.buscarAtivosAposId(eq(0L), any(Pageable.class))).thenReturn(
                 List.of(primeiro, segundo)
         );
         doThrow(new IllegalStateException("falha simulada"))
@@ -100,9 +105,12 @@ class SchedulerResilienceTest {
 
     @Test
     void metasDevemContinuarAposFalhaDeUmaMeta() {
-        MetaFinanceira primeira = meta(usuario(1L, true));
-        MetaFinanceira segunda = meta(usuario(2L, true));
-        when(metaRepository.buscarPendentesDeUsuariosAtivos()).thenReturn(
+        MetaFinanceira primeira = meta(10L, usuario(1L, true));
+        MetaFinanceira segunda = meta(20L, usuario(2L, true));
+        when(metaRepository.buscarPendentesDeUsuariosAtivosAposId(
+                eq(0L),
+                any(Pageable.class)
+        )).thenReturn(
                 List.of(primeira, segunda)
         );
         doThrow(new IllegalStateException("falha simulada"))
@@ -121,19 +129,31 @@ class SchedulerResilienceTest {
 
     @Test
     void recorrenciasDevemRegistrarFalhaSemPropagarExcecao() {
-        when(recorrenciaService.gerarPendentesAte(any(LocalDate.class)))
+        when(recorrenciaService.gerarLotePendenteAte(
+                any(LocalDate.class),
+                eq(0L),
+                eq(50)
+        ))
                 .thenThrow(new IllegalStateException("falha simulada"));
 
         RecorrenciaFinanceiraScheduler scheduler =
                 new RecorrenciaFinanceiraScheduler(recorrenciaService);
 
         assertDoesNotThrow(scheduler::gerarLancamentosPendentes);
-        verify(recorrenciaService).gerarPendentesAte(any(LocalDate.class));
+        verify(recorrenciaService).gerarLotePendenteAte(
+                any(LocalDate.class),
+                eq(0L),
+                eq(50)
+        );
     }
 
     @Test
     void faturasDevemRegistrarFalhaSemPropagarExcecao() {
-        when(faturaService.fecharPendentes(any(LocalDate.class)))
+        when(faturaService.fecharLotePendente(
+                any(LocalDate.class),
+                eq(0L),
+                eq(50)
+        ))
                 .thenThrow(new IllegalStateException("falha simulada"));
 
         FaturaCartaoScheduler scheduler = new FaturaCartaoScheduler(
@@ -141,12 +161,20 @@ class SchedulerResilienceTest {
         );
 
         assertDoesNotThrow(scheduler::fecharFaturas);
-        verify(faturaService).fecharPendentes(any(LocalDate.class));
+        verify(faturaService).fecharLotePendente(
+                any(LocalDate.class),
+                eq(0L),
+                eq(50)
+        );
     }
 
     @Test
     void orcamentosDevemRegistrarFalhaSemPropagarExcecao() {
-        when(orcamentoService.avaliarCompetencia(any(YearMonth.class)))
+        when(orcamentoService.avaliarLoteCompetencia(
+                any(YearMonth.class),
+                eq(0L),
+                eq(50)
+        ))
                 .thenThrow(new IllegalStateException("falha simulada"));
 
         OrcamentoMensalScheduler scheduler = new OrcamentoMensalScheduler(
@@ -154,7 +182,42 @@ class SchedulerResilienceTest {
         );
 
         assertDoesNotThrow(scheduler::avaliarOrcamentosAtuais);
-        verify(orcamentoService).avaliarCompetencia(any(YearMonth.class));
+        verify(orcamentoService).avaliarLoteCompetencia(
+                any(YearMonth.class),
+                eq(0L),
+                eq(50)
+        );
+    }
+
+    @Test
+    void carteiraDeveAvancarPorCursorEntreLotes() {
+        Usuario primeiro = usuario(1L, true);
+        Usuario segundo = usuario(2L, true);
+        Usuario terceiro = usuario(3L, true);
+        when(usuarioRepository.buscarAtivosAposId(
+                eq(0L),
+                any(Pageable.class)
+        )).thenReturn(List.of(primeiro, segundo));
+        when(usuarioRepository.buscarAtivosAposId(
+                eq(2L),
+                any(Pageable.class)
+        )).thenReturn(List.of(terceiro));
+
+        CarteiraScheduler scheduler = new CarteiraScheduler(
+                usuarioRepository,
+                regraCarteiraService
+        );
+        ReflectionTestUtils.setField(scheduler, "tamanhoLote", 2);
+
+        scheduler.analisarCarteiras();
+
+        verify(regraCarteiraService).analisarCarteira(primeiro);
+        verify(regraCarteiraService).analisarCarteira(segundo);
+        verify(regraCarteiraService).analisarCarteira(terceiro);
+        verify(usuarioRepository, times(2)).buscarAtivosAposId(
+                anyLong(),
+                any(Pageable.class)
+        );
     }
 
     private Usuario usuario(Long id, boolean ativo) {
@@ -164,8 +227,9 @@ class SchedulerResilienceTest {
         return usuario;
     }
 
-    private MetaFinanceira meta(Usuario usuario) {
+    private MetaFinanceira meta(Long id, Usuario usuario) {
         MetaFinanceira meta = new MetaFinanceira();
+        ReflectionTestUtils.setField(meta, "id", id);
         meta.setUsuario(usuario);
         return meta;
     }

@@ -32,6 +32,9 @@ public class Investimento {
     @Column(nullable = false, length = 150)
     private String nome;
 
+    @Column(name = "chave_idempotencia", length = 64)
+    private String chaveIdempotencia;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private TipoAtivo tipoAtivo;
@@ -112,6 +115,14 @@ public class Investimento {
 
     public void setNome(String nome) {
         this.nome = nome;
+    }
+
+    public String getChaveIdempotencia() {
+        return chaveIdempotencia;
+    }
+
+    public void setChaveIdempotencia(String chaveIdempotencia) {
+        this.chaveIdempotencia = chaveIdempotencia;
     }
 
     public TipoAtivo getTipoAtivo() {

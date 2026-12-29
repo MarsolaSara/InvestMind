@@ -31,6 +31,11 @@ public interface InvestimentoRepository
             String ticker
     );
 
+    Optional<Investimento> findByUsuarioIdAndChaveIdempotencia(
+            Long usuarioId,
+            String chaveIdempotencia
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT i

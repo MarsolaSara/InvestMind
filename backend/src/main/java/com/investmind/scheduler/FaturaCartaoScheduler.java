@@ -1,8 +1,10 @@
 package com.investmind.scheduler;
 
 import com.investmind.service.FaturaCartaoService;
+import com.investmind.service.ResultadoLoteProcessamento;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +19,9 @@ public class FaturaCartaoScheduler {
 
     private final FaturaCartaoService faturaService;
 
+    @Value("${app.scheduling.batch-size:50}")
+    private int tamanhoLote = 50;
+
     public FaturaCartaoScheduler(FaturaCartaoService faturaService) {
         this.faturaService = faturaService;
     }
@@ -28,7 +33,24 @@ public class FaturaCartaoScheduler {
     public void fecharFaturas() {
         LocalDate dataReferencia = LocalDate.now();
         try {
-            int totalFechado = faturaService.fecharPendentes(dataReferencia);
+            int limite = Math.max(1, tamanhoLote);
+            int totalFechado = 0;
+            long ultimoId = 0L;
+
+            while (true) {
+                ResultadoLoteProcessamento resultado = faturaService
+                        .fecharLotePendente(
+                                dataReferencia,
+                                ultimoId,
+                                limite
+                        );
+                totalFechado += resultado.resultados();
+                ultimoId = resultado.ultimoId();
+                if (resultado.itensProcessados() < limite) {
+                    break;
+                }
+            }
+
             LOGGER.atInfo()
                     .addKeyValue("event", "invoices_job_completed")
                     .addKeyValue("reference_date", dataReferencia)

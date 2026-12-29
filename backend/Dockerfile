@@ -11,10 +11,11 @@ COPY src src
 RUN ./mvnw --batch-mode --no-transfer-progress -DskipTests package \
     && cp target/investmind-*.jar app.jar
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jre-ubi10-minimal
 
-RUN addgroup -S investmind \
-    && adduser -S investmind -G investmind
+RUN groupadd --system --gid 10001 investmind \
+    && useradd --system --uid 10001 --gid investmind \
+       --home-dir /app --shell /sbin/nologin investmind
 
 WORKDIR /app
 
@@ -26,7 +27,7 @@ USER investmind
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
-    CMD wget -q -T 3 -O - \
+    CMD curl --fail --silent --max-time 3 \
     http://localhost:8080/actuator/health/readiness \
     | grep -q '"status":"UP"' || exit 1
 

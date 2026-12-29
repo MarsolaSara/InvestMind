@@ -16,6 +16,7 @@ public class DashboardResponseDTO {
     private BigDecimal lucroNaoRealizado;
 
     private BigDecimal rentabilidadePercentual;
+    private boolean rentabilidadeCalculavel;
 
     private Integer quantidadeAtivos;
 
@@ -40,6 +41,7 @@ public class DashboardResponseDTO {
             BigDecimal lucroRealizado,
             BigDecimal lucroNaoRealizado,
             BigDecimal rentabilidadePercentual,
+            boolean rentabilidadeCalculavel,
             Integer quantidadeAtivos,
             BigDecimal receitasMes,
             BigDecimal despesasMes,
@@ -57,6 +59,7 @@ public class DashboardResponseDTO {
         this.lucroRealizado = lucroRealizado;
         this.lucroNaoRealizado = lucroNaoRealizado;
         this.rentabilidadePercentual = rentabilidadePercentual;
+        this.rentabilidadeCalculavel = rentabilidadeCalculavel;
         this.quantidadeAtivos = quantidadeAtivos;
         this.receitasMes = receitasMes;
         this.despesasMes = despesasMes;
@@ -94,6 +97,10 @@ public class DashboardResponseDTO {
 
     public BigDecimal getRentabilidadePercentual() {
         return rentabilidadePercentual;
+    }
+
+    public boolean isRentabilidadeCalculavel() {
+        return rentabilidadeCalculavel;
     }
 
     public Integer getQuantidadeAtivos() {

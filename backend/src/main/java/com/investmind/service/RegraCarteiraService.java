@@ -6,6 +6,8 @@ import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoAtivo;
 import com.investmind.enums.TipoNotificacao;
 import com.investmind.enums.TipoPerfilInvestidor;
+import com.investmind.exception.BrapiNaoAutorizadoException;
+import com.investmind.exception.ServicoMercadoIndisponivelException;
 import com.investmind.exception.TickerNaoEncontradoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.integration.dto.BrapiCotacaoDataDTO;
@@ -84,9 +86,7 @@ public class RegraCarteiraService {
                         .toList();
 
         Map<String, BrapiCotacaoDataDTO> cotacoes =
-                brapiClient.buscarCotacoes(
-                        tickers
-                );
+                buscarCotacoesOpcionais(tickers);
 
         verificarConcentracao(
                 usuario,
@@ -146,22 +146,7 @@ public class RegraCarteiraService {
                 continue;
             }
 
-            BigDecimal percentual =
-                    valorAtual
-                            .divide(
-                                    patrimonioTotal,
-                                    6,
-                                    RoundingMode.HALF_UP
-                            )
-                            .multiply(
-                                    BigDecimal.valueOf(100)
-                            );
-
-            if (
-                    percentual.compareTo(
-                            BigDecimal.valueOf(50)
-                    ) > 0
-            ) {
+            if (superaPercentual(valorAtual, patrimonioTotal, 50)) {
 
                 notificacaoService.criar(
                         usuario,
@@ -172,10 +157,7 @@ public class RegraCarteiraService {
                         "O ativo "
                                 + investimento.getTicker()
                                 + " representa aproximadamente "
-                                + percentual.setScale(
-                                2,
-                                RoundingMode.HALF_UP
-                        )
+                                + percentualAproximado(valorAtual, patrimonioTotal)
                                 + "% da sua carteira.",
 
                         TipoNotificacao.RISCO
@@ -253,26 +235,13 @@ public class RegraCarteiraService {
             }
         }
 
-        BigDecimal percentual =
-                rendaVariavel
-                        .divide(
-                                patrimonioTotal,
-                                6,
-                                RoundingMode.HALF_UP
-                        )
-                        .multiply(
-                                BigDecimal.valueOf(100)
-                        );
-
         TipoPerfilInvestidor tipo =
                 perfil.getTipoPerfil();
 
         if (
                 tipo == TipoPerfilInvestidor.CONSERVADOR
                         &&
-                        percentual.compareTo(
-                                BigDecimal.valueOf(30)
-                        ) > 0
+                        superaPercentual(rendaVariavel, patrimonioTotal, 30)
         ) {
 
             notificacaoService.criar(
@@ -281,10 +250,7 @@ public class RegraCarteiraService {
                     "Carteira incompatível com perfil conservador",
 
                     "Sua carteira possui aproximadamente "
-                            + percentual.setScale(
-                            2,
-                            RoundingMode.HALF_UP
-                    )
+                            + percentualAproximado(rendaVariavel, patrimonioTotal)
                             + "% em ativos de renda variável.",
 
                     TipoNotificacao.ALERTA
@@ -294,9 +260,7 @@ public class RegraCarteiraService {
         if (
                 tipo == TipoPerfilInvestidor.MODERADO
                         &&
-                        percentual.compareTo(
-                                BigDecimal.valueOf(60)
-                        ) > 0
+                        superaPercentual(rendaVariavel, patrimonioTotal, 60)
         ) {
 
             notificacaoService.criar(
@@ -305,15 +269,31 @@ public class RegraCarteiraService {
                     "Carteira incompatível com perfil moderado",
 
                     "Sua carteira possui aproximadamente "
-                            + percentual.setScale(
-                            2,
-                            RoundingMode.HALF_UP
-                    )
+                            + percentualAproximado(rendaVariavel, patrimonioTotal)
                             + "% em ativos de renda variável.",
 
                     TipoNotificacao.ALERTA
             );
         }
+    }
+
+    private boolean superaPercentual(
+            BigDecimal parcela,
+            BigDecimal total,
+            int limite
+    ) {
+        // A divisão arredondada esconderia participações logo acima do limite.
+        return parcela.multiply(BigDecimal.valueOf(100))
+                .compareTo(total.multiply(BigDecimal.valueOf(limite))) > 0;
+    }
+
+    private BigDecimal percentualAproximado(
+            BigDecimal parcela,
+            BigDecimal total
+    ) {
+        return parcela.divide(total, 6, RoundingMode.HALF_UP)
+                .multiply(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal calcularPatrimonioTotal(
@@ -374,11 +354,10 @@ public class RegraCarteiraService {
                                     .isBlank()
             ) {
 
-                throw new TickerNaoEncontradoException(
-                        String.valueOf(
-                                investimento.getTicker()
-                        )
-                );
+                precoAtual = investimento.getPrecoMedio();
+                return precoAtual == null
+                        ? null
+                        : investimento.getQuantidade().multiply(precoAtual);
             }
 
             String ticker =
@@ -392,17 +371,13 @@ public class RegraCarteiraService {
                             ticker
                     );
 
-            if (cotacao == null) {
+            precoAtual = cotacao == null
+                    ? investimento.getPrecoMedio()
+                    : cotacao.getRegularMarketPrice();
 
-                throw new TickerNaoEncontradoException(
-                        ticker
-                );
+            if (precoAtual == null) {
+                precoAtual = investimento.getPrecoMedio();
             }
-
-            precoAtual =
-                    cotacao
-                            .getRegularMarketPrice();
-
             if (precoAtual == null) {
                 return null;
             }
@@ -426,6 +401,20 @@ public class RegraCarteiraService {
                 .multiply(
                         precoAtual
                 );
+    }
+
+    private Map<String, BrapiCotacaoDataDTO> buscarCotacoesOpcionais(
+            List<String> tickers
+    ) {
+        try {
+            return brapiClient.buscarCotacoes(tickers);
+        } catch (
+                BrapiNaoAutorizadoException |
+                ServicoMercadoIndisponivelException |
+                TickerNaoEncontradoException exception
+        ) {
+            return Map.of();
+        }
     }
 
     private boolean usaCotacaoBrapiB3(

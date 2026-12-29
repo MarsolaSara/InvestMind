@@ -7,6 +7,7 @@ import com.investmind.entity.Investimento;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoAtivo;
 import com.investmind.enums.TipoMovimentacao;
+import com.investmind.exception.BrapiNaoAutorizadoException;
 import com.investmind.exception.InvestimentoComSaldoException;
 import com.investmind.integration.BrapiClient;
 import com.investmind.repository.InvestimentoRepository;
@@ -22,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,7 +100,8 @@ class InvestimentoServiceTest {
         verify(movimentacaoService).registrar(
                 eq("sara@email.com"),
                 eq(10L),
-                captor.capture()
+                captor.capture(),
+                isNull()
         );
         MovimentacaoCadastroDTO movimentacao = captor.getValue();
         assertEquals(TipoMovimentacao.COMPRA, movimentacao.getTipo());
@@ -107,6 +110,101 @@ class InvestimentoServiceTest {
                 LocalDateTime.of(2026, 1, 10, 0, 0),
                 movimentacao.getDataMovimentacao()
         );
+        verifyNoInteractions(brapiClient);
+    }
+
+    @Test
+    void deveCadastrarAcaoSemDependerDaCotacaoAtual() {
+        InvestimentoCadastroDTO dto = criarDto();
+        dto.setTicker(" petr4 ");
+        dto.setTipoAtivo(TipoAtivo.ACAO);
+        Investimento atualizado = criarInvestimento(
+                10L,
+                new BigDecimal("10.00000000")
+        );
+        atualizado.setTicker("PETR4");
+        atualizado.setNome("PETR4");
+        atualizado.setTipoAtivo(TipoAtivo.ACAO);
+
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndTickerAndAtivoTrue(
+                1L,
+                "PETR4"
+        )).thenReturn(Optional.empty());
+        when(investimentoRepository.save(any(Investimento.class)))
+                .thenAnswer(invocation -> {
+                    Investimento investimento = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(investimento, "id", 10L);
+                    return investimento;
+                });
+        when(investimentoRepository.findByIdAndUsuarioIdAndAtivoTrue(10L, 1L))
+                .thenReturn(Optional.of(atualizado));
+
+        InvestimentoResponseDTO resposta = service.cadastrar(
+                "sara@email.com",
+                dto,
+                "cadastro-acao-123"
+        );
+
+        assertEquals(new BigDecimal("100.0000"), resposta.getPrecoAtual());
+        verifyNoInteractions(brapiClient);
+    }
+
+    @Test
+    void deveListarAcaoPeloPrecoMedioQuandoCotacaoEstaIndisponivel() {
+        Investimento investimento = criarInvestimento(
+                10L,
+                new BigDecimal("10.00000000")
+        );
+        investimento.setTicker("PETR4");
+        investimento.setTipoAtivo(TipoAtivo.ACAO);
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndAtivoTrue(1L))
+                .thenReturn(List.of(investimento));
+        when(brapiClient.buscarCotacoes(List.of("PETR4")))
+                .thenThrow(new BrapiNaoAutorizadoException());
+
+        List<InvestimentoResponseDTO> resposta = service.listar(
+                "sara@email.com"
+        );
+
+        assertEquals(1, resposta.size());
+        assertEquals(new BigDecimal("100.0000"), resposta.getFirst().getPrecoAtual());
+        assertFalse(resposta.getFirst().isCotacaoAtualDisponivel());
+        assertEquals(new BigDecimal("1000.00"), resposta.getFirst().getValorAtual());
+    }
+
+    @Test
+    void deveReutilizarCadastroComMesmaChaveIdempotente() {
+        InvestimentoCadastroDTO dto = criarDto();
+        Investimento existente = criarInvestimento(
+                10L,
+                new BigDecimal("10.00000000")
+        );
+        existente.setChaveIdempotencia("cadastro-123");
+        when(usuarioRepository.findByEmail("sara@email.com"))
+                .thenReturn(Optional.of(usuario));
+        when(investimentoRepository.findByUsuarioIdAndChaveIdempotencia(
+                1L,
+                "cadastro-123"
+        )).thenReturn(Optional.of(existente));
+
+        InvestimentoResponseDTO resposta = service.cadastrar(
+                "sara@email.com",
+                dto,
+                "cadastro-123"
+        );
+
+        assertEquals(10L, resposta.getId());
+        verify(movimentacaoService).registrar(
+                eq("sara@email.com"),
+                eq(10L),
+                any(MovimentacaoCadastroDTO.class),
+                eq("cadastro-123")
+        );
+        verify(investimentoRepository, never()).save(any());
         verifyNoInteractions(brapiClient);
     }
 

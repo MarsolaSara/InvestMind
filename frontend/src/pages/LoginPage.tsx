@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { authApi } from '../api/auth'
+import { ApiError } from '../api/http'
 import {
   consumeAuthNotice,
   storePendingTwoFactor,
@@ -9,6 +10,7 @@ import {
 import { readDestination, readNotice } from '../auth/navigation-state'
 import { AuthLayout } from '../components/AuthLayout'
 import { FormFeedback } from '../components/FormFeedback'
+import { Icon } from '../components/Icon'
 import { feedbackFromError } from '../components/feedback'
 import type { Feedback } from '../components/feedback'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -18,6 +20,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(() => {
     const notice = readNotice(location.state) ?? consumeAuthNotice()
@@ -48,7 +51,20 @@ export function LoginPage() {
         state: { notice: response.mensagem },
       })
     } catch (error) {
-      setFeedback(feedbackFromError(error))
+      if (
+        error instanceof ApiError &&
+        import.meta.env.DEV &&
+        (error.status === 0 || error.status >= 500)
+      ) {
+        setFeedback({
+          kind: 'error',
+          title: 'API local indisponível',
+          message: 'A interface está ativa, mas o backend não respondeu. Inicie a stack local e tente novamente.',
+          requestId: error.requestId,
+        })
+      } else {
+        setFeedback(feedbackFromError(error))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -70,16 +86,19 @@ export function LoginPage() {
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="form-field">
           <span>E-mail</span>
-          <input
-            type="email"
-            name="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="voce@exemplo.com"
-            required
-            autoFocus
-          />
+          <span className="auth-input-shell">
+            <Icon name="user" size={18} />
+            <input
+              type="email"
+              name="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="voce@exemplo.com"
+              required
+              autoFocus
+            />
+          </span>
         </label>
 
         <div className="form-field">
@@ -87,20 +106,35 @@ export function LoginPage() {
             <label htmlFor="login-password">Senha</label>
             <Link to="/recuperar-senha">Esqueci minha senha</Link>
           </div>
-          <input
-            id="login-password"
-            type="password"
-            name="senha"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
+          <span className="auth-input-shell auth-input-shell--password">
+            <Icon name="shield" size={18} />
+            <input
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              name="senha"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className="password-visibility"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              aria-pressed={showPassword}
+            >
+              <Icon name="eye" size={17} />
+            </button>
+          </span>
         </div>
 
         <button className="form-submit" type="submit" disabled={submitting}>
-          {submitting ? 'Validando credenciais…' : 'Continuar com segurança'}
+          {submitting && <span className="button-spinner" aria-hidden="true" />}
+          <span>{submitting ? 'Validando credenciais…' : 'Continuar com segurança'}</span>
+          {!submitting && <Icon name="arrow-right" size={17} />}
         </button>
+        <p className="auth-form-assurance"><Icon name="shield" size={14} /> Canal protegido · 2FA na próxima etapa</p>
       </form>
     </AuthLayout>
   )

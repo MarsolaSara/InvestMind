@@ -14,6 +14,8 @@ import com.investmind.enums.TipoMovimentacao;
 import com.investmind.exception.DataMovimentacaoInvalidaException;
 import com.investmind.exception.InvestimentoNaoEncontradoException;
 import com.investmind.exception.MovimentacaoRetroativaNaoPermitidaException;
+import com.investmind.exception.OperacaoIdempotenteInconsistenteException;
+import com.investmind.exception.QuantidadePosicaoExcedidaException;
 import com.investmind.exception.SaldoInsuficienteException;
 import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.exception.ValorMovimentacaoInvalidoException;
@@ -21,6 +23,8 @@ import com.investmind.repository.InvestimentoRepository;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.MovimentacaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,12 +32,15 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class MovimentacaoService {
 
     private static final BigDecimal VALOR_MAXIMO_EXCLUSIVO =
             new BigDecimal("100000000000000000");
+    private static final BigDecimal QUANTIDADE_MAXIMA_EXCLUSIVA =
+            new BigDecimal("100000000000");
 
     private final MovimentacaoRepository movimentacaoRepository;
     private final InvestimentoRepository investimentoRepository;
@@ -61,12 +68,38 @@ public class MovimentacaoService {
             Long investimentoId,
             MovimentacaoCadastroDTO dto
     ) {
+        return registrar(email, investimentoId, dto, null);
+    }
+
+    @Transactional
+    public MovimentacaoResponseDTO registrar(
+            String email,
+            Long investimentoId,
+            MovimentacaoCadastroDTO dto,
+            String chaveIdempotencia
+    ) {
         Usuario usuario = buscarUsuario(email);
         Investimento investimento = investimentoRepository
                 .buscarAtivoParaAtualizacao(investimentoId, usuario.getId())
                 .orElseThrow(
                         () -> new InvestimentoNaoEncontradoException(investimentoId)
                 );
+
+        String chaveNormalizada = normalizarChaveIdempotencia(
+                chaveIdempotencia
+        );
+        if (chaveNormalizada != null) {
+            Movimentacao existente = movimentacaoRepository
+                    .findByInvestimentoIdAndChaveIdempotencia(
+                            investimentoId,
+                            chaveNormalizada
+                    )
+                    .orElse(null);
+            if (existente != null) {
+                validarRepeticaoCompativel(existente, dto);
+                return converter(existente);
+            }
+        }
 
         LocalDateTime dataMovimentacao = dto.getDataMovimentacao() == null
                 ? LocalDateTime.now()
@@ -97,6 +130,7 @@ public class MovimentacaoService {
         movimentacao.setPrecoUnitario(dto.getPrecoUnitario());
         movimentacao.setLucroRealizado(lucroRealizado);
         movimentacao.setDataMovimentacao(dataMovimentacao);
+        movimentacao.setChaveIdempotencia(chaveNormalizada);
         Movimentacao salva = movimentacaoRepository.save(movimentacao);
 
         lancamentoRepository.save(criarLancamento(salva, valorTotal));
@@ -121,6 +155,27 @@ public class MovimentacaoService {
                 .stream()
                 .map(this::converter)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<MovimentacaoResponseDTO> listar(
+            String email,
+            Long investimentoId,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        investimentoRepository
+                .findByIdAndUsuarioId(investimentoId, usuario.getId())
+                .orElseThrow(
+                        () -> new InvestimentoNaoEncontradoException(investimentoId)
+                );
+
+        return movimentacaoRepository
+                .findByInvestimentoIdOrderByDataMovimentacaoDescIdDesc(
+                        investimentoId,
+                        pageable
+                )
+                .map(this::converter);
     }
 
     private BigDecimal processarPosicao(
@@ -157,6 +212,11 @@ public class MovimentacaoService {
         BigDecimal custoAtual = quantidadeAtual.multiply(precoMedioAtual);
         BigDecimal custoNovaCompra = quantidadeCompra.multiply(precoCompra);
         BigDecimal novaQuantidade = quantidadeAtual.add(quantidadeCompra);
+        // A coluna da posição é NUMBER(19, 8); @Digits valida a operação
+        // individual, não a soma com a quantidade que já está registrada.
+        if (novaQuantidade.compareTo(QUANTIDADE_MAXIMA_EXCLUSIVA) >= 0) {
+            throw new QuantidadePosicaoExcedidaException();
+        }
         BigDecimal novoPrecoMedio = custoAtual
                 .add(custoNovaCompra)
                 .divide(novaQuantidade, 4, RoundingMode.HALF_UP);
@@ -280,6 +340,46 @@ public class MovimentacaoService {
 
     private BigDecimal valorOuZero(BigDecimal valor) {
         return valor == null ? BigDecimal.ZERO : valor;
+    }
+
+    private String normalizarChaveIdempotencia(String chave) {
+        if (chave == null || chave.isBlank()) {
+            return null;
+        }
+        String normalizada = chave.trim();
+        if (!normalizada.matches("[A-Za-z0-9._:-]{8,64}")) {
+            throw new IllegalArgumentException(
+                    "Chave de idempotência inválida"
+            );
+        }
+        return normalizada;
+    }
+
+    private void validarRepeticaoCompativel(
+            Movimentacao existente,
+            MovimentacaoCadastroDTO dto
+    ) {
+        boolean mesmaOperacao = existente.getTipo() == dto.getTipo()
+                && comparar(existente.getQuantidade(), dto.getQuantidade())
+                && comparar(existente.getPrecoUnitario(), dto.getPrecoUnitario())
+                && Objects.equals(
+                        existente.getConta().getId(),
+                        dto.getContaId()
+                )
+                && (dto.getDataMovimentacao() == null
+                || existente.getDataMovimentacao().equals(
+                        dto.getDataMovimentacao()
+                ));
+
+        if (!mesmaOperacao) {
+            throw new OperacaoIdempotenteInconsistenteException();
+        }
+    }
+
+    private boolean comparar(BigDecimal primeiro, BigDecimal segundo) {
+        return primeiro != null
+                && segundo != null
+                && primeiro.compareTo(segundo) == 0;
     }
 
     private MovimentacaoResponseDTO converter(Movimentacao movimentacao) {

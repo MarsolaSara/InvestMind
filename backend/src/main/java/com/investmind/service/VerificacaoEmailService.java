@@ -4,8 +4,6 @@ import com.investmind.email.EmailService;
 import com.investmind.entity.CodigoVerificacao;
 import com.investmind.entity.Usuario;
 import com.investmind.enums.TipoCodigoVerificacao;
-import com.investmind.exception.OperacaoIdentidadeInvalidaException;
-import com.investmind.exception.SolicitacaoMuitoFrequenteException;
 import com.investmind.repository.CodigoVerificacaoRepository;
 import com.investmind.repository.UsuarioRepository;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -73,7 +71,7 @@ public class VerificacaoEmailService {
                 .orElseThrow(this::codigoInvalido);
 
         if (Boolean.TRUE.equals(usuario.getEmailVerificado())) {
-            return;
+            throw codigoInvalido();
         }
 
         CodigoVerificacao verificacao = codigoRepository
@@ -123,17 +121,12 @@ public class VerificacaoEmailService {
     public void reenviarCodigo(String email) {
         Usuario usuario = usuarioRepository
                 .buscarPorEmailParaAtualizacao(normalizarEmail(email))
-                .orElseThrow(this::codigoInvalido);
+                .orElse(null);
 
-        if (!Boolean.TRUE.equals(usuario.getAtivo())) {
-            throw new OperacaoIdentidadeInvalidaException(
-                    "Não foi possível reenviar o código"
-            );
-        }
-        if (Boolean.TRUE.equals(usuario.getEmailVerificado())) {
-            throw new OperacaoIdentidadeInvalidaException(
-                    "Este e-mail já foi verificado"
-            );
+        if (usuario == null
+                || !Boolean.TRUE.equals(usuario.getAtivo())
+                || Boolean.TRUE.equals(usuario.getEmailVerificado())) {
+            return;
         }
 
         CodigoVerificacao pendente = codigoRepository
@@ -147,9 +140,7 @@ public class VerificacaoEmailService {
                 && pendente.getDataCriacao()
                 .plusSeconds(60)
                 .isAfter(LocalDateTime.now())) {
-            throw new SolicitacaoMuitoFrequenteException(
-                    "Aguarde antes de solicitar outro código"
-            );
+            return;
         }
 
         gerarEEnviarCodigo(usuario);

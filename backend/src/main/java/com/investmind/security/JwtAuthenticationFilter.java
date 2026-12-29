@@ -2,6 +2,7 @@ package com.investmind.security;
 
 import com.investmind.entity.Usuario;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.SessaoAcessoRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +15,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
+import java.time.LocalDateTime;
 
 @Component
 public class JwtAuthenticationFilter
@@ -21,13 +24,16 @@ public class JwtAuthenticationFilter
 
     private final JwtService jwtService;
     private final UsuarioRepository usuarioRepository;
+    private final SessaoAcessoRepository sessaoRepository;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
-            UsuarioRepository usuarioRepository
+            UsuarioRepository usuarioRepository,
+            SessaoAcessoRepository sessaoRepository
     ) {
         this.jwtService = jwtService;
         this.usuarioRepository = usuarioRepository;
+        this.sessaoRepository = sessaoRepository;
     }
 
     @Override
@@ -50,16 +56,15 @@ public class JwtAuthenticationFilter
         String token =
                 authorization.substring(7);
 
-        if (!jwtService.tokenValido(token)) {
-
+        Optional<JwtService.JwtIdentity> identity =
+                jwtService.validarEExtrair(token);
+        if (identity.isEmpty()) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String email =
-                jwtService.extrairEmail(token);
-
-        Integer versaoToken = jwtService.extrairVersaoToken(token);
+        String email = identity.get().email();
+        Integer versaoToken = identity.get().tokenVersion();
 
         Usuario usuario =
                 usuarioRepository.findByEmailIgnoreCase(email)
@@ -69,7 +74,12 @@ public class JwtAuthenticationFilter
                 && Boolean.TRUE.equals(usuario.getAtivo())
                 && Boolean.TRUE.equals(usuario.getEmailVerificado())
                 && versaoToken != null
-                && versaoToken.equals(usuario.getVersaoToken())) {
+                && versaoToken.equals(usuario.getVersaoToken())
+                && usuario.getId().equals(identity.get().usuarioId())
+                && sessaoRepository
+                    .existsByIdAndUsuarioIdAndDataRevogacaoIsNullAndDataExpiracaoAfter(
+                            identity.get().sessaoId(), usuario.getId(), LocalDateTime.now()
+                    )) {
 
             SimpleGrantedAuthority autoridade =
                     new SimpleGrantedAuthority(

@@ -9,6 +9,7 @@ public class RedefinirSenhaDTO {
 
     @NotBlank(message = "O e-mail é obrigatório")
     @Email(message = "E-mail inválido")
+    @Size(max = 150, message = "O e-mail deve possuir no máximo 150 caracteres")
     private String email;
 
     @NotBlank(message = "O código é obrigatório")
@@ -27,6 +28,10 @@ public class RedefinirSenhaDTO {
     private String novaSenha;
 
     @NotBlank(message = "A confirmação da senha é obrigatória")
+    @Size(
+            max = 64,
+            message = "A confirmação deve possuir no máximo 64 caracteres"
+    )
     private String confirmacaoSenha;
 
     public String getEmail() {

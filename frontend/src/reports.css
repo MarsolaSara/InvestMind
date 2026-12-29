@@ -1,0 +1,106 @@
+.reports-page .report-overview {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.reports-page .report-summary,
+.reports-page .report-difference,
+.reports-page .report-categories,
+.reports-page .report-download {
+  padding: 1.2rem;
+}
+
+.reports-page .report-summary .panel-header,
+.reports-page .report-difference .panel-header,
+.reports-page .report-categories .panel-header {
+  margin-bottom: 1rem;
+}
+
+.reports-page .report-metrics {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.reports-page .report-metrics > div {
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-line);
+  border-radius: .75rem;
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+  padding: .85rem;
+}
+
+.reports-page .report-metrics dt,
+.reports-page .report-category-list span {
+  color: var(--app-muted);
+  font-size: .78rem;
+}
+
+.reports-page .report-metrics dd {
+  font-size: 1.1rem;
+  font-weight: 750;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.reports-page .report-category-list {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reports-page .report-category-list li {
+  align-items: center;
+  border-top: 1px solid var(--app-line);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: .85rem 0;
+}
+
+.reports-page .report-category-list strong { text-align: right; }
+
+.reports-page .report-difference-note {
+  color: var(--app-muted);
+  font-size: .78rem;
+  line-height: 1.6;
+  margin: 0 0 1rem;
+}
+
+.reports-page .report-loading {
+  color: var(--app-muted);
+  padding: 1.2rem 0;
+}
+
+.reports-page .report-disclaimer {
+  color: var(--app-muted);
+  font-size: .78rem;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.reports-page .report-download h2 { font-size: .98rem; margin: 0 0 .6rem; }
+
+.reports-page .report-download p {
+  color: var(--app-muted);
+  font-size: .78rem;
+  line-height: 1.6;
+  margin: 0 0 .85rem;
+}
+
+.reports-page .report-download p[role='alert'] { color: var(--app-negative); }
+
+.reports-page .report-download p[role='status'] { margin: .85rem 0 0; }
+
+@media (max-width: 800px) {
+  .reports-page .report-overview { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 420px) {
+  .reports-page .report-metrics { grid-template-columns: 1fr; }
+}

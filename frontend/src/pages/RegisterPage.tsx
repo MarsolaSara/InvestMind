@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { authApi } from '../api/auth'
+import { ApiError } from '../api/http'
 import { storeConfirmationEmail } from '../auth/flow-state'
 import { AuthLayout } from '../components/AuthLayout'
 import { FormFeedback } from '../components/FormFeedback'
@@ -32,6 +33,16 @@ export function RegisterPage() {
       return
     }
 
+    if (!name.trim() || name.trim().length > 100 || email.trim().length > 150
+      || new TextEncoder().encode(password).length > 72) {
+      setFeedback({
+        kind: 'error',
+        title: 'Dados inválidos',
+        message: 'Informe nome de até 100 caracteres, e-mail de até 150 e senha de até 72 bytes.',
+      })
+      return
+    }
+
     setSubmitting(true)
     const normalizedEmail = email.trim().toLowerCase()
 
@@ -48,7 +59,10 @@ export function RegisterPage() {
         },
       })
     } catch (error) {
-      setFeedback(feedbackFromError(error))
+      const feedback = feedbackFromError(error)
+      setFeedback(error instanceof ApiError && error.status === 0
+        ? { ...feedback, message: `${feedback.message} Verifique seu e-mail ou use Reenviar código na confirmação; não repetimos o cadastro automaticamente.` }
+        : feedback)
     } finally {
       setSubmitting(false)
     }
@@ -78,6 +92,7 @@ export function RegisterPage() {
             onChange={(event) => setName(event.target.value)}
             placeholder="Como você quer ser chamado"
             required
+            maxLength={100}
             autoFocus
           />
         </label>
@@ -92,6 +107,7 @@ export function RegisterPage() {
             onChange={(event) => setEmail(event.target.value)}
             placeholder="voce@exemplo.com"
             required
+            maxLength={150}
           />
         </label>
 

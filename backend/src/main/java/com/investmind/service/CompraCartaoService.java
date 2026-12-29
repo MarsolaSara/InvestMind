@@ -4,12 +4,15 @@ import com.investmind.dto.CompraCartaoCadastroDTO;
 import com.investmind.dto.CompraCartaoResponseDTO;
 import com.investmind.entity.*;
 import com.investmind.enums.StatusCompraCartao;
+import com.investmind.enums.StatusFaturaCartao;
 import com.investmind.enums.StatusParcelaCartao;
 import com.investmind.enums.TipoLancamento;
 import com.investmind.exception.*;
 import com.investmind.repository.CompraCartaoRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,7 +21,11 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class CompraCartaoService {
@@ -97,18 +104,75 @@ public class CompraCartaoService {
         CartaoCredito cartao = cartaoService.buscarAtivo(
                 usuario.getId(), cartaoId
         );
-        return compraRepository
+        List<CompraCartao> compras = compraRepository
                 .findByCartaoIdAndStatusNotOrderByDataCompraDesc(
                         cartao.getId(), StatusCompraCartao.CANCELADA
-                )
-                .stream()
+                );
+        Map<Long, List<ParcelaCartao>> parcelasPorCompra =
+                carregarParcelasPorCompra(compras);
+
+        return compras.stream()
                 .map(compra -> converter(
                         compra,
-                        parcelaRepository.findByCompraIdOrderByNumeroParcela(
-                                compra.getId()
+                        parcelasPorCompra.getOrDefault(
+                                compra.getId(),
+                                Collections.emptyList()
                         )
                 ))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<CompraCartaoResponseDTO> listar(
+            String email,
+            Long cartaoId,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        CartaoCredito cartao = cartaoService.buscarAtivo(
+                usuario.getId(),
+                cartaoId
+        );
+        Slice<CompraCartao> compras = compraRepository
+                .findByCartaoIdAndStatusNotOrderByDataCompraDescIdDesc(
+                        cartao.getId(),
+                        StatusCompraCartao.CANCELADA,
+                        pageable
+                );
+        Map<Long, List<ParcelaCartao>> parcelasPorCompra =
+                carregarParcelasPorCompra(compras.getContent());
+
+        return compras.map(compra -> converter(
+                compra,
+                parcelasPorCompra.getOrDefault(
+                        compra.getId(),
+                        Collections.emptyList()
+                )
+        ));
+    }
+
+    @Transactional(readOnly = true)
+    public Slice<CompraCartaoResponseDTO> listarDoUsuario(
+            String email,
+            Pageable pageable
+    ) {
+        Long usuarioId = buscarUsuario(email).getId();
+        Slice<CompraCartao> compras = compraRepository
+                .findByCartaoUsuarioIdAndStatusNotOrderByDataCompraDescIdDesc(
+                        usuarioId,
+                        StatusCompraCartao.CANCELADA,
+                        pageable
+                );
+        Map<Long, List<ParcelaCartao>> parcelasPorCompra =
+                carregarParcelasPorCompra(compras.getContent());
+
+        return compras.map(compra -> converter(
+                compra,
+                parcelasPorCompra.getOrDefault(
+                        compra.getId(),
+                        Collections.emptyList()
+                )
+        ));
     }
 
     @Transactional
@@ -127,10 +191,55 @@ public class CompraCartaoService {
 
         List<ParcelaCartao> parcelas = parcelaRepository
                 .findByCompraIdOrderByNumeroParcela(id);
+        validarParcelasParaCancelamento(compra, parcelas);
         parcelas.forEach(ParcelaCartao::cancelar);
         parcelaRepository.saveAll(parcelas);
         compra.cancelar();
         compraRepository.save(compra);
+    }
+
+    private void validarParcelasParaCancelamento(
+            CompraCartao compra,
+            List<ParcelaCartao> parcelas
+    ) {
+        Long id = compra.getId();
+        if (parcelas.stream().anyMatch(
+                parcela -> parcela.getStatus() == StatusParcelaCartao.PAGA)) {
+            throw new CompraComParcelaPagaException(id);
+        }
+
+        Integer quantidade = compra.getQuantidadeParcelas();
+        if (quantidade == null
+                || compra.getValorTotal() == null
+                || compra.getCartao() == null
+                || parcelas.size() != quantidade) {
+            throw new CompraCartaoInconsistenteException(id);
+        }
+
+        Long cartaoId = compra.getCartao().getId();
+        BigDecimal total = BigDecimal.ZERO;
+        for (int i = 0; i < parcelas.size(); i++) {
+            ParcelaCartao parcela = parcelas.get(i);
+            if (parcela.getStatus() != StatusParcelaCartao.PENDENTE
+                    || !Objects.equals(parcela.getNumeroParcela(), i + 1)
+                    || !Objects.equals(parcela.getTotalParcelas(), quantidade)
+                    || parcela.getCartao() == null
+                    || !Objects.equals(parcela.getCartao().getId(), cartaoId)
+                    || parcela.getFatura() == null
+                    || parcela.getFatura().getCartao() == null
+                    || !Objects.equals(parcela.getFatura().getCartao().getId(),
+                            cartaoId)
+                    || parcela.getFatura().getStatus() == StatusFaturaCartao.PAGA
+                    || parcela.getValor() == null
+                    || parcela.getValor().signum() <= 0) {
+                throw new CompraCartaoInconsistenteException(id);
+            }
+            total = total.add(parcela.getValor());
+        }
+
+        if (total.compareTo(compra.getValorTotal()) != 0) {
+            throw new CompraCartaoInconsistenteException(id);
+        }
     }
 
     private List<ParcelaCartao> criarParcelas(CompraCartao compra) {
@@ -170,6 +279,24 @@ public class CompraCartaoService {
             parcelas.add(parcela);
         }
         return parcelas;
+    }
+
+    private Map<Long, List<ParcelaCartao>> carregarParcelasPorCompra(
+            List<CompraCartao> compras
+    ) {
+        if (compras.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<Long> ids = compras.stream()
+                .map(CompraCartao::getId)
+                .toList();
+
+        return parcelaRepository.buscarPorCompras(ids)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        parcela -> parcela.getCompra().getId()
+                ));
     }
 
     CicloFatura calcularPrimeiroCiclo(

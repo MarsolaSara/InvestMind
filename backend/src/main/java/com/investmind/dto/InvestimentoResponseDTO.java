@@ -14,6 +14,7 @@ public class InvestimentoResponseDTO {
     private BigDecimal quantidade;
     private BigDecimal precoMedio;
     private BigDecimal precoAtual;
+    private boolean cotacaoAtualDisponivel;
     private BigDecimal valorInvestido;
     private BigDecimal valorAtual;
     private BigDecimal lucroPrejuizo;
@@ -28,6 +29,7 @@ public class InvestimentoResponseDTO {
             BigDecimal quantidade,
             BigDecimal precoMedio,
             BigDecimal precoAtual,
+            boolean cotacaoAtualDisponivel,
             BigDecimal valorInvestido,
             BigDecimal valorAtual,
             BigDecimal lucroPrejuizo,
@@ -41,6 +43,7 @@ public class InvestimentoResponseDTO {
         this.quantidade = quantidade;
         this.precoMedio = precoMedio;
         this.precoAtual = precoAtual;
+        this.cotacaoAtualDisponivel = cotacaoAtualDisponivel;
         this.valorInvestido = valorInvestido;
         this.valorAtual = valorAtual;
         this.lucroPrejuizo = lucroPrejuizo;
@@ -74,6 +77,10 @@ public class InvestimentoResponseDTO {
 
     public BigDecimal getPrecoAtual() {
         return precoAtual;
+    }
+
+    public boolean isCotacaoAtualDisponivel() {
+        return cotacaoAtualDisponivel;
     }
 
     public BigDecimal getValorInvestido() {

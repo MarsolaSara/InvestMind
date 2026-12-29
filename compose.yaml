@@ -1,6 +1,21 @@
 name: investmind
 
 services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${FRONTEND_API_URL:-/}
+    image: investmind-frontend:local
+    container_name: investmind-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
   backend:
     build:
       context: ./backend
@@ -14,17 +29,44 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
       JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no arquivo .env}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-7200000}
-      MAIL_HOST: mailpit
-      MAIL_PORT: 1025
-      MAIL_USERNAME: ${MAIL_USERNAME:-}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      MAIL_AUTH: "false"
-      MAIL_STARTTLS: "false"
-      MAIL_FROM: ${MAIL_FROM:-noreply@investmind.local}
+      JWT_ISSUER: ${JWT_ISSUER:-investmind-backend}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-investmind-web}
+      JWT_CLOCK_SKEW_SECONDS: ${JWT_CLOCK_SKEW_SECONDS:-30}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-false}
+      SMTP_FROM: ${SMTP_FROM:-noreply@investmind.local}
+      SMTP_CONNECTION_TIMEOUT_MS: ${SMTP_CONNECTION_TIMEOUT_MS:-5000}
+      SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-5000}
+      SMTP_WRITE_TIMEOUT_MS: ${SMTP_WRITE_TIMEOUT_MS:-5000}
       BRAPI_BASE_URL: ${BRAPI_BASE_URL:-https://brapi.dev}
       BRAPI_TOKEN: ${BRAPI_TOKEN:-}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      BRAPI_CACHE_MAXIMUM_SIZE: ${BRAPI_CACHE_MAXIMUM_SIZE:-500}
+      BRAPI_CACHE_TTL: ${BRAPI_CACHE_TTL:-60s}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      FORWARD_HEADERS_STRATEGY: native
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_CACHE_SIZE: ${RATE_LIMIT_CACHE_SIZE:-20000}
+      RATE_LIMIT_LOGIN_MAX_REQUESTS: ${RATE_LIMIT_LOGIN_MAX_REQUESTS:-10}
+      RATE_LIMIT_LOGIN_WINDOW: ${RATE_LIMIT_LOGIN_WINDOW:-60s}
+      RATE_LIMIT_VERIFICATION_MAX_REQUESTS: ${RATE_LIMIT_VERIFICATION_MAX_REQUESTS:-15}
+      RATE_LIMIT_VERIFICATION_WINDOW: ${RATE_LIMIT_VERIFICATION_WINDOW:-300s}
+      RATE_LIMIT_EMAIL_MAX_REQUESTS: ${RATE_LIMIT_EMAIL_MAX_REQUESTS:-5}
+      RATE_LIMIT_EMAIL_WINDOW: ${RATE_LIMIT_EMAIL_WINDOW:-600s}
+      RATE_LIMIT_REGISTRATION_MAX_REQUESTS: ${RATE_LIMIT_REGISTRATION_MAX_REQUESTS:-5}
+      RATE_LIMIT_REGISTRATION_WINDOW: ${RATE_LIMIT_REGISTRATION_WINDOW:-3600s}
+      AI_PROVIDER: ${AI_PROVIDER:-disabled}
+      AI_TERMS_VERSION: ${AI_TERMS_VERSION:-1.0}
+      AI_RATE_LIMIT_ENABLED: ${AI_RATE_LIMIT_ENABLED:-true}
+      AI_RATE_LIMIT_CACHE_SIZE: ${AI_RATE_LIMIT_CACHE_SIZE:-10000}
+      AI_RATE_LIMIT_MAX_REQUESTS: ${AI_RATE_LIMIT_MAX_REQUESTS:-10}
+      AI_RATE_LIMIT_WINDOW: ${AI_RATE_LIMIT_WINDOW:-3600s}
       APP_TIME_ZONE: ${APP_TIME_ZONE:-America/Sao_Paulo}
+      SCHEDULING_BATCH_SIZE: ${SCHEDULING_BATCH_SIZE:-50}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-logstash}
       OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
@@ -32,7 +74,7 @@ services:
         -XX:MaxRAMPercentage=75.0
         -XX:+ExitOnOutOfMemoryError
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     depends_on:
       oracle:
         condition: service_healthy
@@ -49,7 +91,7 @@ services:
       APP_USER: ${DB_USERNAME:-INVESTMIND_V2}
       APP_USER_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
     ports:
-      - "1522:1521"
+      - "${ORACLE_BIND_ADDRESS:-127.0.0.1}:${ORACLE_PORT:-1522}:1521"
     volumes:
       - oracle-data:/opt/oracle/oradata
     healthcheck:
@@ -66,8 +108,8 @@ services:
     environment:
       MP_DATABASE: /data/mailpit.db
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "${MAIL_BIND_ADDRESS:-127.0.0.1}:${MAIL_SMTP_PORT:-1025}:1025"
+      - "${MAIL_BIND_ADDRESS:-127.0.0.1}:${MAIL_UI_PORT:-8025}:8025"
     volumes:
       - mailpit-data:/data
     healthcheck:

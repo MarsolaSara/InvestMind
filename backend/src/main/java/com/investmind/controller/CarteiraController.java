@@ -1,5 +1,6 @@
 package com.investmind.controller;
 
+import com.investmind.controller.support.PaginacaoHttp;
 import com.investmind.dto.CarteiraResumoDTO;
 import com.investmind.dto.DistribuicaoAtivoDTO;
 import com.investmind.dto.EvolucaoCarteiraDTO;
@@ -84,9 +85,18 @@ public class CarteiraController {
     @GetMapping("/evolucao")
     public ResponseEntity<List<EvolucaoCarteiraDTO>>
     evolucao(
-            Authentication authentication
+            Authentication authentication,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
-
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    snapshotCarteiraService.buscarEvolucao(
+                            authentication.getName(),
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 snapshotCarteiraService
                         .buscarEvolucao(
@@ -101,9 +111,20 @@ public class CarteiraController {
             Authentication authentication,
 
             @RequestParam LocalDate inicio,
-            @RequestParam LocalDate fim
+            @RequestParam LocalDate fim,
+            @RequestParam(required = false) Integer pagina,
+            @RequestParam(required = false) Integer tamanho
     ) {
-
+        if (PaginacaoHttp.solicitada(pagina, tamanho)) {
+            return PaginacaoHttp.responder(
+                    snapshotCarteiraService.buscarEvolucaoPeriodo(
+                            authentication.getName(),
+                            inicio,
+                            fim,
+                            PaginacaoHttp.criar(pagina, tamanho)
+                    )
+            );
+        }
         return ResponseEntity.ok(
                 snapshotCarteiraService
                         .buscarEvolucaoPeriodo(

@@ -4,6 +4,7 @@ import com.investmind.entity.MetaFinanceira;
 import com.investmind.enums.TipoNotificacao;
 import com.investmind.repository.MetaFinanceiraRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -25,6 +26,7 @@ public class MetaAutomacaoService {
                 metaRepository;
     }
 
+    @Transactional
     public void analisarMeta(
             MetaFinanceira meta
     ) {

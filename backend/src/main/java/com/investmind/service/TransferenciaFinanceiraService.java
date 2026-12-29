@@ -17,12 +17,15 @@ import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.LancamentoFinanceiroRepository;
 import com.investmind.repository.TransferenciaFinanceiraRepository;
 import com.investmind.repository.UsuarioRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class TransferenciaFinanceiraService {
@@ -121,6 +124,28 @@ public class TransferenciaFinanceiraService {
     }
 
     @Transactional(readOnly = true)
+    public Slice<TransferenciaResponseDTO> listarMes(
+            String email,
+            int ano,
+            int mes,
+            Pageable pageable
+    ) {
+        Usuario usuario = buscarUsuario(email);
+        LocalDate inicio = LocalDate.of(ano, mes, 1);
+        LocalDate fim = inicio.withDayOfMonth(inicio.lengthOfMonth());
+
+        return transferenciaRepository
+                .findByUsuarioIdAndStatusNotAndDataTransferenciaBetweenOrderByDataTransferenciaDescIdDesc(
+                        usuario.getId(),
+                        StatusTransferencia.CANCELADA,
+                        inicio,
+                        fim,
+                        pageable
+                )
+                .map(this::converter);
+    }
+
+    @Transactional(readOnly = true)
     public TransferenciaResponseDTO buscarPorId(
             String email,
             Long id
@@ -141,9 +166,7 @@ public class TransferenciaFinanceiraService {
                         StatusLancamento.CANCELADO
                 );
 
-        if (lancamentos.size() != 2) {
-            throw new TransferenciaInconsistenteException(id);
-        }
+        validarLancamentosParaCancelamento(transferencia, lancamentos);
 
         lancamentos.forEach(LancamentoFinanceiro::cancelar);
         lancamentoRepository.saveAll(lancamentos);
@@ -179,6 +202,54 @@ public class TransferenciaFinanceiraService {
                         + ":" + sufixoReferencia
         );
         return lancamento;
+    }
+
+    private void validarLancamentosParaCancelamento(
+            TransferenciaFinanceira transferencia,
+            List<LancamentoFinanceiro> lancamentos
+    ) {
+        Long id = transferencia.getId();
+        if (lancamentos.size() != 2) {
+            throw new TransferenciaInconsistenteException(id);
+        }
+
+        boolean encontrouSaida = false;
+        boolean encontrouEntrada = false;
+        for (LancamentoFinanceiro lancamento : lancamentos) {
+            if (lancamento.getStatus() != StatusLancamento.EFETIVADO
+                    || lancamento.getOrigem() != OrigemLancamento.TRANSFERENCIA
+                    || lancamento.getUsuario() == null
+                    || !Objects.equals(lancamento.getUsuario().getId(),
+                            transferencia.getUsuario().getId())
+                    || lancamento.getConta() == null
+                    || lancamento.getValor() == null
+                    || lancamento.getValor().compareTo(transferencia.getValor()) != 0
+                    || !Objects.equals(lancamento.getDataLancamento(),
+                            transferencia.getDataTransferencia())) {
+                throw new TransferenciaInconsistenteException(id);
+            }
+
+            if (lancamento.getTipo() == TipoLancamento.TRANSFERENCIA_SAIDA) {
+                if (encontrouSaida || !Objects.equals(lancamento.getConta().getId(),
+                        transferencia.getContaOrigem().getId())) {
+                    throw new TransferenciaInconsistenteException(id);
+                }
+                encontrouSaida = true;
+            } else if (lancamento.getTipo()
+                    == TipoLancamento.TRANSFERENCIA_ENTRADA) {
+                if (encontrouEntrada || !Objects.equals(lancamento.getConta().getId(),
+                        transferencia.getContaDestino().getId())) {
+                    throw new TransferenciaInconsistenteException(id);
+                }
+                encontrouEntrada = true;
+            } else {
+                throw new TransferenciaInconsistenteException(id);
+            }
+        }
+
+        if (!encontrouSaida || !encontrouEntrada) {
+            throw new TransferenciaInconsistenteException(id);
+        }
     }
 
     private void notificarSaldosNegativos(

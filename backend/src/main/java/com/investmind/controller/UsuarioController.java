@@ -5,23 +5,64 @@ import com.investmind.dto.UsuarioCadastroDTO;
 import com.investmind.dto.UsuarioResponseDTO;
 import com.investmind.dto.ExclusaoContaDTO;
 import com.investmind.dto.TrocaSenhaDTO;
+import com.investmind.dto.HistoricoLoginResponseDTO;
+import com.investmind.service.HistoricoLoginService;
+import com.investmind.service.ExportacaoPessoalService;
 import com.investmind.service.UsuarioService;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
 
 import java.util.List;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 @RestController
 @RequestMapping("/api/usuarios")
 public class UsuarioController {
 
     private final UsuarioService usuarioService;
+    private final HistoricoLoginService historicoLoginService;
+    private final ExportacaoPessoalService exportacaoPessoalService;
 
-    public UsuarioController(UsuarioService usuarioService) {
+    public UsuarioController(
+            UsuarioService usuarioService,
+            HistoricoLoginService historicoLoginService,
+            ExportacaoPessoalService exportacaoPessoalService
+    ) {
         this.usuarioService = usuarioService;
+        this.historicoLoginService = historicoLoginService;
+        this.exportacaoPessoalService = exportacaoPessoalService;
+    }
+
+    @GetMapping("/me/exportacao")
+    public void exportarDadosPessoais(Authentication authentication,
+                                     HttpServletResponse response) throws IOException {
+        Long usuarioId = exportacaoPessoalService.identificarTitular(authentication.getName());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"investmind-dados-pessoais-"
+                        + LocalDate.now(ZoneOffset.UTC) + ".json\"");
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setHeader(HttpHeaders.PRAGMA, "no-cache");
+        response.setHeader("X-Accel-Buffering", "no");
+        exportacaoPessoalService.escrever(usuarioId, response.getOutputStream());
+    }
+
+    @GetMapping("/me/historico-login")
+    public ResponseEntity<List<HistoricoLoginResponseDTO>> historicoLogin(
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                historicoLoginService.listarDoTitular(authentication.getName())
+        );
     }
 
     @PostMapping

@@ -1,4 +1,4 @@
-import { apiRequest } from './http'
+import { apiCreatedRequest, apiDownload, apiRequest } from './http'
 
 export interface LoginPayload {
   email: string
@@ -35,6 +35,28 @@ export interface UserResponse {
   dataCadastro: string
 }
 
+export interface LoginHistoryEvent {
+  resultado: 'SUCESSO' | 'SENHA_INCORRETA' | 'CODIGO_INCORRETO' | 'BLOQUEADO'
+  data: string
+  ip: string | null
+  userAgent: string | null
+}
+
+export interface AccessSession {
+  id: string
+  criadaEm: string
+  expiraEm: string
+  ip: string | null
+  userAgent: string | null
+  atual: boolean
+}
+
+export interface AccessSessionsPage {
+  sessoes: AccessSession[]
+  pagina: number
+  temProxima: boolean
+}
+
 export interface ConfirmEmailPayload {
   email: string
   codigo: string
@@ -48,6 +70,36 @@ export interface ResetPasswordPayload {
 }
 
 export const authApi = {
+  exportPersonalData(token: string) {
+    return apiDownload('/api/usuarios/me/exportacao', token)
+  },
+
+  sessions(token: string, pagina = 0) {
+    return apiRequest<AccessSessionsPage>(`/api/auth/sessoes?pagina=${pagina}`, {
+      token,
+    })
+  },
+
+  logout(token: string) {
+    return apiRequest<void>('/api/auth/logout', { method: 'POST', token })
+  },
+
+  revokeSession(token: string, id: string) {
+    return apiRequest<void>(`/api/auth/sessoes/${encodeURIComponent(id)}`, {
+      method: 'DELETE', token,
+    })
+  },
+
+  revokeAllSessions(token: string) {
+    return apiRequest<void>('/api/auth/sessoes', { method: 'DELETE', token })
+  },
+
+  loginHistory(token: string) {
+    return apiRequest<LoginHistoryEvent[]>('/api/usuarios/me/historico-login', {
+      token,
+    })
+  },
+
   login(payload: LoginPayload) {
     return apiRequest<LoginStartResponse, LoginPayload>('/api/auth/login', {
       method: 'POST',
@@ -70,9 +122,16 @@ export const authApi = {
   },
 
   register(payload: RegisterPayload) {
-    return apiRequest<UserResponse, RegisterPayload>('/api/usuarios', {
-      method: 'POST',
-      body: payload,
+    return apiCreatedRequest<UserResponse, RegisterPayload>('/api/usuarios', payload, (value): value is UserResponse => {
+      if (typeof value !== 'object' || value === null) return false
+      const user = value as Partial<UserResponse>
+      return Number.isSafeInteger(user.id) && (user.id ?? 0) > 0
+        && user.nome === payload.nome
+        && user.email === payload.email
+        && user.ativo === true
+        && user.role === 'USER'
+        && typeof user.dataCadastro === 'string'
+        && !Number.isNaN(Date.parse(user.dataCadastro))
     })
   },
 

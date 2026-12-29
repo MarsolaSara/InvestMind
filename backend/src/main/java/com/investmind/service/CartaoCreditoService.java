@@ -14,12 +14,16 @@ import com.investmind.exception.UsuarioNaoEncontradoException;
 import com.investmind.repository.CartaoCreditoRepository;
 import com.investmind.repository.ParcelaCartaoRepository;
 import com.investmind.repository.UsuarioRepository;
+import com.investmind.repository.projection.ValorCartaoProjection;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class CartaoCreditoService {
@@ -59,25 +63,31 @@ public class CartaoCreditoService {
         cartao.setUsuario(usuario);
         aplicarDados(cartao, usuario, dto);
 
-        return converter(cartaoRepository.save(cartao));
+        return converter(cartaoRepository.save(cartao), BigDecimal.ZERO);
     }
 
     @Transactional(readOnly = true)
     public List<CartaoCreditoResponseDTO> listar(String email) {
         Usuario usuario = buscarUsuario(email);
-        return cartaoRepository
+        List<CartaoCredito> cartoes = cartaoRepository
                 .findByUsuarioIdAndStatusOrderByNomeAsc(
                         usuario.getId(), StatusCartao.ATIVO
-                )
-                .stream()
-                .map(this::converter)
+                );
+        Map<Long, BigDecimal> utilizados = calcularLimitesUtilizados(cartoes);
+
+        return cartoes.stream()
+                .map(cartao -> converter(
+                        cartao,
+                        utilizados.getOrDefault(cartao.getId(), BigDecimal.ZERO)
+                ))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public CartaoCreditoResponseDTO buscarPorId(String email, Long id) {
         Usuario usuario = buscarUsuario(email);
-        return converter(buscarAtivo(usuario.getId(), id));
+        CartaoCredito cartao = buscarAtivo(usuario.getId(), id);
+        return converter(cartao, calcularLimiteUtilizado(cartao.getId()));
     }
 
     @Transactional
@@ -102,7 +112,7 @@ public class CartaoCreditoService {
         }
 
         aplicarDados(cartao, usuario, dto);
-        return converter(cartaoRepository.save(cartao));
+        return converter(cartaoRepository.save(cartao), utilizado);
     }
 
     @Transactional
@@ -177,8 +187,36 @@ public class CartaoCreditoService {
         );
     }
 
-    private CartaoCreditoResponseDTO converter(CartaoCredito cartao) {
-        BigDecimal utilizado = calcularLimiteUtilizado(cartao.getId());
+    private Map<Long, BigDecimal> calcularLimitesUtilizados(
+            List<CartaoCredito> cartoes
+    ) {
+        if (cartoes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<Long> ids = cartoes.stream()
+                .map(CartaoCredito::getId)
+                .toList();
+        Map<Long, BigDecimal> utilizados = new HashMap<>();
+
+        for (ValorCartaoProjection resumo
+                : parcelaRepository.somarLimiteUtilizadoPorCartoes(
+                        ids,
+                        List.of(StatusParcelaCartao.PENDENTE)
+                )) {
+            utilizados.put(
+                    resumo.getCartaoId(),
+                    normalizarValor(resumo.getValor())
+            );
+        }
+        return utilizados;
+    }
+
+    private CartaoCreditoResponseDTO converter(
+            CartaoCredito cartao,
+            BigDecimal valorUtilizado
+    ) {
+        BigDecimal utilizado = normalizarValor(valorUtilizado);
         return new CartaoCreditoResponseDTO(
                 cartao.getId(),
                 cartao.getNome(),
@@ -203,5 +241,10 @@ public class CartaoCreditoService {
 
     private String normalizarOpcional(String valor) {
         return valor == null || valor.isBlank() ? null : valor.trim();
+    }
+
+    private BigDecimal normalizarValor(BigDecimal valor) {
+        return (valor == null ? BigDecimal.ZERO : valor)
+                .setScale(2, RoundingMode.HALF_UP);
     }
 }

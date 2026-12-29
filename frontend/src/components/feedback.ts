@@ -9,10 +9,14 @@ export interface Feedback {
 
 export function feedbackFromError(error: unknown): Feedback {
   if (error instanceof ApiError) {
+    const wait = error.retryAfterSeconds
+    const duration = wait === null ? '' : wait >= 60
+      ? ` Aguarde ${Math.ceil(wait / 60)} minuto(s) antes de tentar novamente.`
+      : ` Aguarde ${wait} segundo(s) antes de tentar novamente.`
     return {
       kind: 'error',
       title: error.title,
-      message: error.message,
+      message: error.message + duration,
       requestId: error.requestId,
     }
   }

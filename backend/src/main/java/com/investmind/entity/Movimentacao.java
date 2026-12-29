@@ -54,6 +54,9 @@ public class Movimentacao {
     @Column(name = "data_criacao", nullable = false)
     private LocalDateTime dataCriacao;
 
+    @Column(name = "chave_idempotencia", length = 64)
+    private String chaveIdempotencia;
+
     @PrePersist
     public void prePersist() {
         if (dataMovimentacao == null) {
@@ -128,5 +131,13 @@ public class Movimentacao {
 
     public LocalDateTime getDataCriacao() {
         return dataCriacao;
+    }
+
+    public String getChaveIdempotencia() {
+        return chaveIdempotencia;
+    }
+
+    public void setChaveIdempotencia(String chaveIdempotencia) {
+        this.chaveIdempotencia = chaveIdempotencia;
     }
 }
