@@ -16,6 +16,8 @@ Capturas da aplicação **real** em ambiente Docker isolado, com conta e movimen
 
 [Dashboard móvel](docs/images/investmind-dashboard-mobile.png) · [Carteira móvel](docs/images/investmind-carteira-mobile.png) · [Ação desktop](docs/images/investmind-acao-desktop.png). As telas foram conferidas em **390 px e 1366 px**, sem rolagem horizontal nos três percursos.
 
+▶ [Demonstração em vídeo (MP4, ~2 min)](docs/videos/investmind-demo.mp4) — versão sem áudio, com dados de acesso ocultos.
+
 ## O que foi construído
 
 - **Identidade e segurança:** cadastro com confirmação por e-mail, login com 2FA, JWT vinculado a sessão revogável, recuperação de senha, limites por IP, histórico de login e exportação pessoal. Falha de entrega de código retorna `503` e desfaz o cadastro; a interface só avança após `201` com JSON e usuário correspondente.
@@ -84,8 +86,8 @@ Os testes Oracle opt-in exigem **schema descartável separado**; nunca execute e
 
 ## Limites e documentação
 
-Não há URL pública. Colocar o sistema na internet exige autorização e preparação adicional: HTTPS, segredos rotacionados, banco e Mailpit privados, backup/restauração e controles administrativos. Open Finance, movimentação bancária real e execução de ordens estão fora do escopo. O modo de IA generativa não está ativo por padrão.
+Open Finance, movimentação bancária real e execução de ordens estão fora do escopo. O modo de IA generativa não está ativo por padrão.
 
 [API](docs/API.md) · [Arquitetura](docs/ARQUITETURA_BACKEND.md) · [Escopo](docs/ESCOPO_V1.md) · [Deploy e cuidados operacionais](docs/DEPLOY.md) · [Privacidade e retenção](docs/PRIVACIDADE_RETENCAO.md)
 
-Desenvolvido por **Sara Marsola**.
+Desenvolvido por **Sara Marsola**, com apoio de IA na revisão do projeto e da documentação: **OpenCode** via API, provedor **OpenAI**, modelo **GPT-6 Sol Fast** (`gpt-6-sol-fast`).
